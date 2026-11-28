@@ -26,6 +26,7 @@ const ONE_DP = new Intl.NumberFormat('en-US', {
 const SHORT_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric' })
 const SHORT_MONTH = new Intl.DateTimeFormat('en-US', { month: 'short' })
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
+const LONG_MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long' })
 
 /** Money inside a table cell or a phone row — two decimals, no currency mark. */
 export const formatMoney = (pesewas: number) => TWO_DP.format(pesewas / 100)
@@ -39,6 +40,18 @@ export const formatMoneyWhole = (pesewas: number) => WHOLE.format(pesewas / 100)
 
 /** A summary figure — `GH₵` appears here and in form prefixes, nowhere else. */
 export const formatCurrency = (pesewas: number) => `GH₵ ${WHOLE.format(pesewas / 100)}`
+
+/**
+ * Grouped, and carrying its pesewas only when it has any — `23,531.10`, but
+ * `7,500` when that is what it is.
+ *
+ * It exists for figures that are **typed back in**, where `formatMoneyWhole`'s
+ * rounding would be a quiet lie: a proposed total of 23,531.10 shown as 23,531
+ * and accepted at face value records ten pesewas she never knocked off, and
+ * reports the gap between the two as `−0`.
+ */
+export const formatMoneyExact = (pesewas: number) =>
+  pesewas % 100 === 0 ? WHOLE.format(pesewas / 100) : TWO_DP.format(pesewas / 100)
 
 /**
  * A total, to the pesewa. `formatCurrency` rounds to whole cedis for a summary
@@ -94,9 +107,41 @@ export const formatShortDate = (iso: string) => {
   return `${SHORT_DAY.format(date)} ${SHORT_MONTH.format(date)}`
 }
 
+/**
+ * An ISO date-time as `3 days ago` — how long a quote has been sitting with her.
+ *
+ * The one age in this app counted on the device. The quote **list**'s
+ * days-waiting figures stay the server's, because a column of them compared
+ * against each other has to be read off one clock; this is a single quote's own
+ * header, where the only thing to hand is the timestamp the quote carries, and
+ * a date alone would make him do the subtraction.
+ */
+export function formatDaysAgo(iso: string): string {
+  const days = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000))
+  if (days === 0) return 'today'
+  return `${days} day${days === 1 ? '' : 's'} ago`
+}
+
 /** `Wed 30 Sep` — the app bar's date line, which is today's and nothing else. */
 export const formatWeekdayDate = (date = new Date()) =>
   `${WEEKDAY.format(date)} ${SHORT_DAY.format(date)} ${SHORT_MONTH.format(date)}`
+
+/**
+ * An ISO date-time as `11 October 2026` — the date at the top of the customer's
+ * quote. Written out in full because it is the one date a customer reads, and
+ * `11 Oct` is a tradesman's shorthand rather than a document's.
+ */
+export const formatLongDate = (iso: string) => {
+  const date = new Date(iso)
+  return `${SHORT_DAY.format(date)} ${LONG_MONTH.format(date)} ${date.getFullYear()}`
+}
+
+/**
+ * An ISO date-time as `August` — the month named inside a sentence, where
+ * `Aug` would read as an abbreviation he has to expand mid-read. No year: the
+ * sentence is about his books this year.
+ */
+export const formatMonthName = (iso: string) => LONG_MONTH.format(new Date(iso))
 
 /** An ISO date-time as `Aug 2026` — a month is as precise as "since" gets. */
 export const formatMonthYear = (iso: string) => {

@@ -15,6 +15,9 @@ import HouseVisitView from '@/views/HouseVisitView.vue'
 import ItemDetailView from '@/views/ItemDetailView.vue'
 import ItemEditView from '@/views/ItemEditView.vue'
 import ItemNewView from '@/views/ItemNewView.vue'
+import JobRecordingView from '@/views/JobRecordingView.vue'
+import QuoteBuilderView from '@/views/QuoteBuilderView.vue'
+import QuotesListView from '@/views/QuotesListView.vue'
 import ShipmentBuilderView from '@/views/ShipmentBuilderView.vue'
 import ShipmentsListView from '@/views/ShipmentsListView.vue'
 
@@ -171,6 +174,42 @@ export const router = createRouter({
         houseId: Number(route.params.houseId),
         roomId: Number(route.params.roomId),
       }),
+    },
+    {
+      // The quote list — modules 3+4, block D.
+      path: '/quotes',
+      name: 'quotes',
+      component: QuotesListView,
+    },
+    {
+      // Starting a quote is **not an address**. It picks a customer and a house
+      // first — block G — and until a house is picked there is no record and
+      // nothing to point a URL at; G is a sheet over the list on the phone and
+      // a dialog over it on the laptop. The path stays as a redirect only
+      // because it was one for a while and a bookmark should land somewhere.
+      path: '/quotes/new',
+      redirect: { name: 'quotes' },
+    },
+    {
+      // One quote. **Every row on the list lands here**, whatever its state —
+      // one address per quote, and one screen. The same rooms, lines and money
+      // either way; a quote that is no longer a draft simply opens with none of
+      // it live. Recording her answer is a sheet over this route, not a second
+      // address: it is something he does to the quote while looking at it, and
+      // a URL of its own would make the back gesture mean "leave the quote".
+      path: '/quotes/:id(\\d+)',
+      name: 'quote-detail',
+      component: QuoteBuilderView,
+      props: (route) => ({ quoteId: Number(route.params.id) }),
+    },
+    {
+      // Block C, the job — the primary action on an accepted quote's page.
+      // Addressed by the job's own number rather than the quote's: by this
+      // point the job is the record, and the quote is what it came from.
+      path: '/jobs/:id(\\d+)',
+      name: 'job-detail',
+      component: JobRecordingView,
+      props: (route) => ({ jobId: Number(route.params.id) }),
     },
     {
       path: '/groups',
