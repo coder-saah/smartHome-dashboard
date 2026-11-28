@@ -72,6 +72,12 @@ export function useHouseInstalledEditor(houseId: number) {
   /** Set while a step is in flight, so two presses cannot race one row. */
   const busy = ref(new Set<string>())
 
+  /**
+   * Items being added to a room, keyed `roomId:itemId`, from the `POST` until
+   * the reread brings the new row back. Not reactive: nothing draws it.
+   */
+  const adding = new Set<string>()
+
   const isUnreachable = (error: unknown) =>
     error instanceof ApiRequestError ? error.isNetworkFailure || error.status >= 500 : true
 
@@ -181,7 +187,13 @@ export function useHouseInstalledEditor(houseId: number) {
    * does rather than creating a second row for the same item. A row with no
    * `job_id` is what makes the line read `by hand`.
    */
-  async function addDevice(roomId: number | null, itemId: number) {
+  async function addDevice(roomId: number | null, itemId: number): Promise<void> {
+    // ⚠️ Until the reread lands, a new item has no line to find, so a second
+    // pick would `POST` a second row — and a row can never be deleted. The
+    // pick is held until the row it created is on screen to be stepped.
+    const key = `${roomId}:${itemId}`
+    if (adding.has(key)) return
+
     const existing = rooms.value
       .find((room) => room.id === roomId)
       ?.devices.find((device) => device.itemId === itemId)
@@ -191,6 +203,7 @@ export function useHouseInstalledEditor(houseId: number) {
       return
     }
 
+    adding.add(key)
     try {
       await createDevice(houseId, {
         item_id: itemId,
@@ -201,8 +214,13 @@ export function useHouseInstalledEditor(houseId: number) {
       refused.value = false
     } catch (error) {
       refused.value = !isUnreachable(error)
+    } finally {
+      try {
+        await reread()
+      } finally {
+        adding.delete(key)
+      }
     }
-    await reread()
   }
 
   /** How many units a status' own row holds, as opposed to the folded count. */
