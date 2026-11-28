@@ -129,7 +129,9 @@ const who = computed(() =>
 
             <div v-if="b.roomLines.value.length === 0" class="empty">
               <SText type="cell" color="fg-2">
-                Nothing in {{ b.activeRoom.value?.name ?? 'this room' }} yet. Start typing above.
+                Nothing in {{ b.activeRoom.value?.name ?? 'this room' }} yet.{{
+                  b.editable.value ? ' Start typing above.' : ''
+                }}
               </SText>
             </div>
 

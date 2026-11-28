@@ -65,6 +65,14 @@ defineEmits<{ 'update:modelValue': [value: ApiJobType] }>()
   gap: 8px;
 }
 
+/* Four abreast at a phone's width left each tile ~70px, and "Relocation" ran
+   out of its own box. Two by two keeps every name on one line. */
+@media (max-width: 599px) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .tile {
   display: flex;
   flex-direction: column;
