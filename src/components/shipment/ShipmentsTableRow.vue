@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { SBadge, SText } from '@/components/atoms';
-import type { AllocationBasis, ShipmentListRow } from '@/types/shipment';
+import type { ApiAllocationMethod } from '@/types/api';
+import type { ShipmentListRow } from '@/types/shipment';
 import { formatMoney, formatShortDate } from '@/utils/format';
 import { computed } from 'vue';
 
@@ -15,9 +16,9 @@ const draft = computed(() => props.row.state === 'draft')
  * one that has landed, and it says what it means in words rather than colour.
  */
 /** By value is the default and says nothing; the other two are worth a word. */
-const BASIS_NOTE: Partial<Record<AllocationBasis, string>> = {
-  'per-unit': 'split per unit',
-  override: 'split overridden',
+const BASIS_NOTE: Partial<Record<ApiAllocationMethod, string>> = {
+  per_unit: 'split per unit',
+  manual: 'split overridden',
 }
 
 const stateLabel = computed(() => {

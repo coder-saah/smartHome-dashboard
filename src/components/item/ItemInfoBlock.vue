@@ -23,7 +23,11 @@ const shortNote = computed(() => {
 
 /** The three facts he needs when the answer is "we'd have to order it". */
 const supplierLine = computed(() =>
-  [props.supplier, `${props.leadDays} d lead`, `reorder at ${props.reorderLevel}`]
+  [
+    props.supplier,
+    `${props.leadDays} d lead`,
+    props.reorderLevel && `reorder at ${props.reorderLevel}`,
+  ]
     .filter(Boolean)
     .join(' · '),
 )

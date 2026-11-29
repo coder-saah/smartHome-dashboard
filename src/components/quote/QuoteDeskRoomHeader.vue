@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { SText } from '@/components/atoms'
 import QuoteOffToggle from './QuoteOffToggle.vue'
 import { formatMoney } from '@/utils/format'
-import type { CatalogueItem } from '@/types/catalogue'
+import type { ApiItem } from '@/types/api'
 import type { QuoteRoomSummary } from '@/types/quote'
 
 /**
@@ -19,7 +19,7 @@ import type { QuoteRoomSummary } from '@/types/quote'
  */
 const props = defineProps<{
   room: QuoteRoomSummary | null
-  results: CatalogueItem[]
+  results: ApiItem[]
   query: string
   offCount: number
   showOff: boolean
@@ -29,7 +29,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  add: [item: CatalogueItem]
+  add: [item: ApiItem]
   'update:query': [value: string]
   toggleOff: []
 }>()
@@ -52,7 +52,7 @@ const summary = computed(() => {
  * result would take it to the button, so it is handed straight back — the query
  * stays, and the next Enter adds the next one.
  */
-function add(item: CatalogueItem) {
+function add(item: ApiItem) {
   emit('add', item)
   field.value?.focus()
 }
@@ -72,9 +72,9 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 /** `switching` / `12 held` / `not held · 21 d lead`. */
-function stock(item: CatalogueItem) {
-  if (item.stock > 0) return { text: `${item.stock} held`, short: false }
-  const lead = item.leadDays === null ? '' : ` · ${item.leadDays} d lead`
+function stock(item: ApiItem) {
+  if (item.stock_on_hand > 0) return { text: `${item.stock_on_hand} held`, short: false }
+  const lead = item.lead_time_days === null ? '' : ` · ${item.lead_time_days} d lead`
   return { text: `not held${lead}`, short: true }
 }
 </script>
@@ -116,9 +116,9 @@ function stock(item: CatalogueItem) {
         <SText type="cell-meta" :color="stock(item).short ? 'risk' : 'fg-2'">
           {{ stock(item).text }}
         </SText>
-        <SText type="ref" class="figure">{{ formatMoney(item.sellPricePesewas ?? 0) }}</SText>
+        <SText type="ref" class="figure">{{ formatMoney(item.selling_price_pesewas) }}</SText>
         <SText type="list-meta" color="risk" class="figure">
-          {{ formatMoney(item.landedCostPesewas) }}
+          {{ formatMoney(item.landed_unit_cost_pesewas) }}
         </SText>
       </button>
 

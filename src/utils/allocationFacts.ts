@@ -85,7 +85,7 @@ export function allocationFacts(rows: PreviewRow[], split?: ManualSplit): Alloca
 
     // A price he decided is not a price the markup writes: the two are exclusive.
     if (row.priceOverridden) facts.overridden += 1
-    else if (row.sellPricePesewas !== null) facts.followMarkup += 1
+    else if (!row.blocksReceiving) facts.followMarkup += 1
 
     if (row.blocksReceiving) facts.blocked += 1
   }

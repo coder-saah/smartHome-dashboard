@@ -1,7 +1,12 @@
-import type { ApiAllocationMethod, ApiCurrency, ApiShipment, ApiShipmentLine } from '@/types/api'
-import type { CatalogueGroupRef, CatalogueItem } from '@/types/catalogue'
 import type {
-  AllocationBasis,
+  ApiCurrency,
+  ApiGroup,
+  ApiItem,
+  ApiShipment,
+  ApiShipmentLine,
+  ApiShipmentPreviewLine,
+} from '@/types/api'
+import type {
   InvoiceLine,
   PreviewRow,
   SharedCost,
@@ -10,8 +15,8 @@ import type {
 } from '@/types/shipment'
 
 /**
- * Wire → view model for shipments, and back. Four things are reconciled here and
- * nowhere else, because they are the four places the API and the screen disagree:
+ * Wire → view model for shipments, and back. Three things are reconciled here and
+ * nowhere else, because they are the places the API and the screen disagree:
  *
  *   - **The ref.** The backend numbers shipments; `SH-016` is how he says that
  *     number out loud. It is a rendering of the id, never a second identity.
@@ -20,7 +25,6 @@ import type {
  *     price in the invoice currency, so the rate converts on the way out and back.
  *   - **Dates.** The fields hold what he typed (`24 Sep 2026`); the API takes and
  *     returns ISO instants.
- *   - **The split.** `manual` is what the screen calls overriding the split.
  */
 
 /** `16` → `SH-016`. Padded to three so a year of shipments sorts as text. */
@@ -38,28 +42,6 @@ export function rateToApi(text: string): number {
   const value = Number.parseFloat(text.replace(/,/g, ''))
   return Number.isFinite(value) ? Math.round(value * 100) : 0
 }
-
-/**
- * The split, both ways. Three methods on the wire, three on the screen — the
- * screen just calls `manual` *overriding* the split, because choosing it is him
- * saying no rule fits this shipment.
- */
-const BASIS_BY_METHOD: Record<ApiAllocationMethod, AllocationBasis> = {
-  by_value: 'by-value',
-  per_unit: 'per-unit',
-  manual: 'override',
-}
-
-const METHOD_BY_BASIS: Record<AllocationBasis, ApiAllocationMethod> = {
-  'by-value': 'by_value',
-  'per-unit': 'per_unit',
-  override: 'manual',
-}
-
-export const basisFromApi = (method: ApiAllocationMethod): AllocationBasis =>
-  BASIS_BY_METHOD[method] ?? 'by-value'
-
-export const basisToApi = (basis: AllocationBasis): ApiAllocationMethod => METHOD_BY_BASIS[basis]
 
 /** `2026-09-24T00:00:00.000Z` → `2026-09-24`, which is what the date field holds. */
 export function dateFromApi(iso: string | null): string {
@@ -82,7 +64,7 @@ export function toShipmentMeta(api: ApiShipment): ShipmentMeta {
     // lead times, which is a different claim and does not belong in his field.
     expectedArrival: dateFromApi(api.eta_override),
     receivedAt: api.received_at,
-    basis: basisFromApi(api.allocation_method),
+    basis: api.allocation_method,
     notes: api.notes ?? '',
   }
 }
@@ -100,7 +82,7 @@ export function toShipmentListRow(api: ApiShipment): ShipmentListRow {
     stateDate: api.status === 'received' ? api.received_at : api.eta,
     orderedAt: api.ordered_at,
     notes: api.notes,
-    basis: basisFromApi(api.allocation_method),
+    basis: api.allocation_method,
   }
 }
 
@@ -141,33 +123,28 @@ export function toSharedCost(api: { id: number; label: string; amount_pesewas: n
 /**
  * One row of the allocation preview.
  *
- * The API allocates — share, cash added, landed cost — and the catalogue says
- * what that does to a price: the group carries the markup, and the markup is the
- * price. A row whose item has no group has no price to show and blocks
- * receiving, which is the same rule the frame was drawn with.
+ * The API allocates — share, cash added, landed cost — and prices: the line's
+ * `selling_price_pesewas` is what the item sells at once this is received, the
+ * weighted average across lots plus markup, or his override. A row whose item has
+ * no group has no markup and blocks receiving, which is the rule the frame was
+ * drawn with.
  */
 export function toPreviewRow(
-  line: ApiShipmentLine,
-  item: CatalogueItem | undefined,
-  group: CatalogueGroupRef | undefined,
+  line: ApiShipmentPreviewLine,
+  item: ApiItem | undefined,
+  group: ApiGroup | undefined,
   sharedTotalPesewas: number,
 ): PreviewRow {
   const landed = line.landed_unit_cost_pesewas ?? 0
   const added = line.allocated_shared_cost_pesewas ?? 0
-  const markupBps = group?.defaultMarkupBps ?? null
-  const overridden = item?.priceOverridden ?? false
-
-  // A price he put there by hand stays where he put it; every other price is
-  // the new landed cost grown by the group's markup.
-  const sell = overridden
-    ? (item?.sellPricePesewas ?? null)
-    : markupBps === null
-      ? null
-      : Math.round(landed * (1 + markupBps / 10_000))
+  const markupBps = group?.default_markup_bps ?? null
+  const overridden = item ? item.selling_price_override_pesewas !== null : false
+  const sell = line.selling_price_pesewas
+  const blocks = item?.group == null
 
   // Zero is the backend's "never received", which is a first cost, not a fall.
   const previousLanded =
-    item && item.landedCostPesewas > 0 ? item.landedCostPesewas : null
+    item && item.landed_unit_cost_pesewas > 0 ? item.landed_unit_cost_pesewas : null
 
   return {
     id: line.id,
@@ -186,10 +163,11 @@ export function toPreviewRow(
     sellPricePesewas: sell,
     // Zero, or no price at all, is an item that has never had one: there is no
     // was-line to draw, and the row says `first cost` instead.
-    previousSellPricePesewas: item?.sellPricePesewas ? item.sellPricePesewas : null,
-    marginPercent: sell === null || sell === 0 ? null : Math.round(((sell - landed) / sell) * 100),
-    // No group, no markup, no price — and nothing to receive it at.
-    blocksReceiving: item?.group == null,
+    previousSellPricePesewas: item?.selling_price_pesewas ? item.selling_price_pesewas : null,
+    // Not on the preview line; a blocked row shows no price, so it shows no margin.
+    marginPercent: blocks || sell === 0 ? null : Math.round(((sell - landed) / sell) * 100),
+    // No group, no markup — and nothing to receive it at.
+    blocksReceiving: blocks,
     priceOverridden: overridden,
   }
 }

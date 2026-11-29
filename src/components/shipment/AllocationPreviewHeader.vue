@@ -2,26 +2,26 @@
 import { computed } from 'vue'
 import { SSegmented, SText } from '@/components/atoms'
 import { BASIS_NOTES } from '@/data/shipmentCopy'
-import type { AllocationBasis } from '@/types/shipment'
+import type { ApiAllocationMethod } from '@/types/api'
 import { formatCedi } from '@/utils/format'
 
 const props = defineProps<{
   /** Empty while the shipment is unsaved and has no number yet. */
   shipmentRef: string
-  basis: AllocationBasis
+  basis: ApiAllocationMethod
   sharedPesewas: number
   productPesewas: number
   /** A received shipment's figures are history: nothing is pending on them. */
   readOnly?: boolean
 }>()
 
-defineEmits<{ 'update:basis': [basis: AllocationBasis] }>()
+defineEmits<{ 'update:basis': [basis: ApiAllocationMethod] }>()
 
 /** The wire's three, in his words. Two rules, then taking the rule off. */
-const BASIS_OPTIONS: { label: string; value: AllocationBasis }[] = [
-  { label: 'By value', value: 'by-value' },
-  { label: 'Per unit', value: 'per-unit' },
-  { label: 'Override the split', value: 'override' },
+const BASIS_OPTIONS: { label: string; value: ApiAllocationMethod }[] = [
+  { label: 'By value', value: 'by_value' },
+  { label: 'Per unit', value: 'per_unit' },
+  { label: 'Override the split', value: 'manual' },
 ]
 
 const subline = computed(() => {

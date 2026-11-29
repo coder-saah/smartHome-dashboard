@@ -12,6 +12,8 @@
  * freight did to each item is a product rule, not a UI one.
  */
 
+import type { ApiAllocationMethod } from "@/types/api";
+
 export type ShipmentState = "draft" | "received";
 
 /** The header bar and the meta strip. */
@@ -30,8 +32,8 @@ export interface ShipmentMeta {
   expectedArrival: string;
   /** ISO, set once received. */
   receivedAt: string | null;
-  /** How the shared costs are spread on this shipment. */
-  basis: AllocationBasis;
+  /** How the shared costs are spread on this shipment, as the wire says it. */
+  basis: ApiAllocationMethod;
   /** What he wrote in the notes field. */
   notes: string;
 }
@@ -59,13 +61,6 @@ export interface SharedCost {
   amount: string;
 }
 
-/**
- * How the shared costs get spread. The wire calls these `by_value`, `per_unit`
- * and `manual`; `override` is what the screen calls the last one, because from
- * his side it is not a method so much as taking the method off.
- */
-export type AllocationBasis = "by-value" | "per-unit" | "override";
-
 /** One row of the allocation preview. Figures are given, not computed. */
 export interface PreviewRow {
   /** The shipment line's id. */
@@ -84,7 +79,7 @@ export interface PreviewRow {
   sharePercent: number;
   sharedAddedPesewas: number;
   /**
-   * Under `override`, what he said this line carries. Null is a line he has not
+   * Under `manual`, what he said this line carries. Null is a line he has not
    * spoken for — the backend takes it as nothing, so the total comes up short
    * and receiving says so.
    */
@@ -92,8 +87,8 @@ export interface PreviewRow {
   landedUnitPesewas: number;
   /** Absent → a first-ever cost, and the was-line says so. */
   previousLandedUnitPesewas: number | null;
-  /** Absent → blocked: there is no group, so there is no price to show. */
-  sellPricePesewas: number | null;
+  /** The preview line's own `selling_price_pesewas` — what it sells at once received. */
+  sellPricePesewas: number;
   previousSellPricePesewas: number | null;
   marginPercent: number | null;
   blocksReceiving: boolean;
@@ -140,7 +135,7 @@ export interface ShipmentListRow {
   orderedAt: string | null;
   notes: string | null;
   /** The row says so only when it is not the default. */
-  basis: AllocationBasis;
+  basis: ApiAllocationMethod;
 }
 
 // --- reading the fields he types -------------------------------------------

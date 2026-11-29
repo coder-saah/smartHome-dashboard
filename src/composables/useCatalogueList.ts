@@ -1,14 +1,6 @@
 import { computed, onBeforeUnmount, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import {
-  ALL_GROUPS,
-  isLowStock,
-  marginPercent,
-  type CatalogueGroupRef,
-  type CatalogueItem,
-  type GroupFilter,
-  type SortColumn,
-  type SortDirection,
-} from '@/types/catalogue'
+import type { ApiGroup, ApiItem } from '@/types/api'
+import { ALL_GROUPS, type GroupFilter, type SortColumn, type SortDirection } from '@/types/catalogue'
 import { isString, sessionValue } from '@/utils/storage'
 
 const SEARCH_DEBOUNCE_MS = 150
@@ -30,7 +22,7 @@ export const SORT_COLUMN_LABELS: Record<SortColumn, string> = {
   lead: 'lead',
 }
 
-const displayName = (item: CatalogueItem) => item.name ?? 'Untitled item'
+const displayName = (item: ApiItem) => item.name ?? 'Untitled item'
 
 /** Nulls sort last whichever way the column is pointing. */
 function compareNumeric(a: number | null, b: number | null, direction: SortDirection): number {
@@ -53,16 +45,22 @@ function compareText(a: string | null, b: string | null, direction: SortDirectio
  * the rows in, so a refetch flows through here as new input rather than as a
  * second source of truth.
  *
- * All three are local because `GET /items` is unpaginated — that is what lets a
- * keystroke re-filter without a round trip, and lets a row say which keyword
- * matched. `/items` does take `q`, `group_id`, `low_stock` and `sort`, so the day
- * the list paginates, this is the file that starts passing them instead.
+ * Search, the group and the attention filter are local because `GET /items` is
+ * unpaginated — that is what lets a keystroke re-filter without a round trip, and
+ * lets a row say which keyword matched. The restock filter is the exception: it
+ * swaps the source for the server's own restock list (see `restockSource`).
  */
 export function useCatalogueList(
-  itemsSource: MaybeRefOrGetter<CatalogueItem[]>,
-  groupsSource: MaybeRefOrGetter<CatalogueGroupRef[]>,
+  itemsSource: MaybeRefOrGetter<ApiItem[]>,
+  groupsSource: MaybeRefOrGetter<ApiGroup[]>,
+  /**
+   * `GET /items?low_stock=true&sort=stock`. The same server rule as the summary's
+   * `items_needing_restock`, so the chip's count and the rows it shows agree.
+   */
+  restockSource: MaybeRefOrGetter<ApiItem[]>,
 ) {
   const items = computed(() => toValue(itemsSource))
+  const restockItems = computed(() => toValue(restockSource))
   const groups = computed(() => toValue(groupsSource))
 
   const query = ref('')
@@ -97,17 +95,17 @@ export function useCatalogueList(
   // --- search --------------------------------------------------------------
   const normalisedQuery = computed(() => debouncedQuery.value.trim().toLowerCase())
 
-  const nameMatches = (item: CatalogueItem, needle: string) =>
+  const nameMatches = (item: ApiItem, needle: string) =>
     displayName(item).toLowerCase().includes(needle)
 
   /** The keyword that pulled a row in when its name did not match. */
-  function matchedKeyword(item: CatalogueItem): string | null {
+  function matchedKeyword(item: ApiItem): string | null {
     const needle = normalisedQuery.value
     if (!needle || nameMatches(item, needle)) return null
     return item.keywords.find((keyword) => keyword.toLowerCase().includes(needle)) ?? null
   }
 
-  const matchesQuery = (item: CatalogueItem) => {
+  const matchesQuery = (item: ApiItem) => {
     const needle = normalisedQuery.value
     if (!needle) return true
     return (
@@ -117,19 +115,26 @@ export function useCatalogueList(
   }
 
   // --- filtering and sorting ----------------------------------------------
-  const visibleItems = computed(() => {
-    const filtered = items.value.filter((item) => {
+  /**
+   * What every filter lets through, in the source's order. With the restock
+   * filter on that is the server's `stock_on_hand` order, most urgent first —
+   * the phone shows it as it comes; the laptop's column sort still applies.
+   */
+  const filteredItems = computed(() => {
+    const source = lowStockOnly.value ? restockItems.value : items.value
+    return source.filter((item) => {
       if (!matchesQuery(item)) return false
       if (groupFilter.value !== ALL_GROUPS && item.group?.slug !== groupFilter.value) return false
-      if (lowStockOnly.value && !isLowStock(item)) return false
-      if (attentionOnly.value && !item.needsAttention) return false
+      if (attentionOnly.value && !item.needs_attention) return false
       return true
     })
+  })
 
+  const visibleItems = computed(() => {
     const direction = sortDirection.value
-    // A copy, because `items` is now query cache data — sorting in place would
-    // reorder the cached array every keystroke.
-    return filtered.sort((a, b) => {
+    // A copy, because the rows are query cache data — sorting in place would
+    // reorder the cached array.
+    return [...filteredItems.value].sort((a, b) => {
       switch (sortColumn.value) {
         case 'group':
           return (
@@ -137,15 +142,15 @@ export function useCatalogueList(
             compareText(displayName(a), displayName(b), 'asc')
           )
         case 'stock':
-          return compareNumeric(a.stock, b.stock, direction)
+          return compareNumeric(a.stock_on_hand, b.stock_on_hand, direction)
         case 'landed':
-          return compareNumeric(a.landedCostPesewas, b.landedCostPesewas, direction)
+          return compareNumeric(a.landed_unit_cost_pesewas, b.landed_unit_cost_pesewas, direction)
         case 'sell':
-          return compareNumeric(a.sellPricePesewas, b.sellPricePesewas, direction)
+          return compareNumeric(a.selling_price_pesewas, b.selling_price_pesewas, direction)
         case 'margin':
-          return compareNumeric(marginPercent(a), marginPercent(b), direction)
+          return compareNumeric(a.margin_bps, b.margin_bps, direction)
         case 'lead':
-          return compareNumeric(a.leadDays, b.leadDays, direction)
+          return compareNumeric(a.lead_time_days, b.lead_time_days, direction)
         default:
           return compareText(displayName(a), displayName(b), direction)
       }
@@ -176,6 +181,16 @@ export function useCatalogueList(
       attentionOnly.value,
   )
 
+  /** Back to the whole catalogue, from a filter that left nothing. */
+  function clearFilters() {
+    clearTimeout(debounceTimer)
+    query.value = ''
+    debouncedQuery.value = ''
+    groupFilter.value = ALL_GROUPS
+    lowStockOnly.value = false
+    attentionOnly.value = false
+  }
+
   return {
     query,
     debouncedQuery,
@@ -184,11 +199,13 @@ export function useCatalogueList(
     attentionOnly,
     sortColumn,
     sortDirection,
+    filteredItems,
     visibleItems,
     toggleSort,
     matchedKeyword,
     totalCount,
     groupCount,
     isFiltered,
+    clearFilters,
   }
 }

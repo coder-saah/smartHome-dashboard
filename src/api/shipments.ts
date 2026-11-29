@@ -1,10 +1,9 @@
 import type {
-  ApiItem,
-  ApiItemCreate,
   ApiShipment,
   ApiShipmentCreate,
   ApiShipmentDetail,
   ApiShipmentLine,
+  ApiShipmentPreview,
   ApiShipmentLineUpdate,
   ApiShipmentLineWrite,
   ApiShipmentUpdate,
@@ -28,7 +27,7 @@ export const fetchShipment = (id: number, signal?: AbortSignal) =>
 
 /** `GET /shipments/{id}/preview` — what the freight would do to each item. */
 export const fetchShipmentPreview = (id: number, signal?: AbortSignal) =>
-  apiGet<ApiShipmentDetail>(`/shipments/${id}/preview`, undefined, signal)
+  apiGet<ApiShipmentPreview>(`/shipments/${id}/preview`, undefined, signal)
 
 export const createShipment = (body: ApiShipmentCreate) =>
   apiSend<ApiShipmentDetail>('POST', '/shipments', body)
@@ -52,10 +51,13 @@ export const updateShipmentLine = (id: number, lineId: number, body: ApiShipment
 export const removeShipmentLine = (id: number, lineId: number) =>
   apiSend<ApiShipmentLine>('DELETE', `/shipments/${id}/lines/${lineId}`)
 
-/** `POST /shipments/{id}/receive` — the irreversible one, by the user's own hand. */
+/** `POST /shipments/{id}/receive` — moves stock and costs, by the user's own hand. */
 export const receiveShipment = (id: number) =>
   apiSend<ApiShipmentDetail>('POST', `/shipments/${id}/receive`)
 
-/** `PATCH /items/{id}` — used by the preview to give a blocked row its group. */
-export const updateItem = (id: number, body: Partial<ApiItemCreate>) =>
-  apiSend<ApiItem>('PATCH', `/items/${id}`, body)
+/**
+ * `POST /shipments/{id}/un-receive` — back to a draft. Reversing movements are
+ * appended, never deleted; a shipment that is already a draft answers 409.
+ */
+export const unreceiveShipment = (id: number) =>
+  apiSend<ApiShipmentDetail>('POST', `/shipments/${id}/un-receive`)

@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { catalogueKeys, useCatalogueGroups, useCatalogueItems } from '@/api/hooks/catalogue'
 import { shipmentKeys, useShipmentPreview } from '@/api/hooks/shipments'
-import { receiveShipment, updateItem, updateShipment, updateShipmentLine } from '@/api/shipments'
+import { itemKeys } from '@/api/hooks/item'
+import { updateItem } from '@/api/item'
+import {
+  receiveShipment,
+  unreceiveShipment,
+  updateShipment,
+  updateShipmentLine,
+} from '@/api/shipments'
 import { SBanner } from '@/components/atoms'
 import AllocationActionBar from '@/components/shipment/AllocationActionBar.vue'
 import AllocationOverridePanel from '@/components/shipment/AllocationOverridePanel.vue'
@@ -9,13 +16,14 @@ import AllocationPreviewHeader from '@/components/shipment/AllocationPreviewHead
 import AllocationPreviewTable from '@/components/shipment/AllocationPreviewTable.vue'
 import AllocationReadout from '@/components/shipment/AllocationReadout.vue'
 import ReceiveDialog from '@/components/shipment/ReceiveDialog.vue'
+import UnreceiveDialog from '@/components/shipment/UnreceiveDialog.vue'
 import {
   MOVED_ENOUGH_THRESHOLD_PERCENT,
   PREVIEW_COPY,
 } from '@/data/shipmentCopy'
-import type { AllocationBasis } from '@/types/shipment'
+import type { ApiAllocationMethod } from '@/types/api'
 import { allocationFacts, readoutChips, receiveConsequences } from '@/utils/allocationFacts'
-import { basisToApi, toPreviewRow, toShipmentMeta } from '@/utils/mapper/shipmentMapper'
+import { toPreviewRow, toShipmentMeta } from '@/utils/mapper/shipmentMapper'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -41,7 +49,7 @@ const shipment = computed(() => {
         ref: '',
         state: 'draft' as const,
         receivedAt: null,
-        basis: 'by-value' as AllocationBasis,
+        basis: 'by_value' as ApiAllocationMethod,
       }
 })
 const readOnly = computed(() => shipment.value.state === 'received')
@@ -80,19 +88,19 @@ const confirming = ref(false)
  * server until he saves, so the table never re-costs itself under his caret.
  */
 const allocation = ref<{
-  basis: AllocationBasis
+  basis: ApiAllocationMethod
   sharedValue?: { rowId: number; value: number }[]
 }>({ basis: shipment.value.basis, sharedValue: undefined })
 
 // Until he has touched it, the basis is whatever the shipment says.
 watch(() => shipment.value.basis, (saved) => { allocation.value.basis = saved })
 
-function setBasis(next: AllocationBasis) {
+function setBasis(next: ApiAllocationMethod) {
   if (next === allocation.value.basis) return
   allocation.value.basis = next
 }
 
-const manual = computed(() => allocation.value.basis === 'override')
+const manual = computed(() => allocation.value.basis === 'manual')
 
 const assignedPesewas = computed(() =>
   rows.value.reduce((sum, row) => sum + (row.manualPesewas ?? 0), 0),
@@ -115,7 +123,7 @@ const saveBlocked = computed(() => manual.value && !balanced.value)
 const draftMutation = useMutation({
   mutationFn: async () => {
     await updateShipment(props.shipmentId, {
-      allocation_method: basisToApi(allocation.value.basis),
+      allocation_method: allocation.value.basis,
     })
     if (!manual.value) return
     await Promise.all(
@@ -203,7 +211,7 @@ const toList = () => router.push({ name: 'shipments' })
 /** Escape on the preview is `Back to lines` — the same exit, by keyboard. */
 function onKeydown(event: KeyboardEvent) {
   // The dialog above has its own Escape, and it answers first.
-  if (event.key !== 'Escape' || confirming.value) return
+  if (event.key !== 'Escape' || confirming.value || undoOpen.value) return
   if (readOnly.value) toList()
   else backToLines()
 }
@@ -211,7 +219,7 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
-/** The irreversible one. Stock and costs move here, on the server. */
+/** Stock and costs move here, on the server. */
 const receiveMutation = useMutation({
   mutationFn: () => receiveShipment(props.shipmentId),
   onSuccess: async () => {
@@ -226,6 +234,33 @@ function receive() {
   receiveMutation.mutate()
 }
 
+const undoOpen = ref(false)
+
+/**
+ * Back to a draft. The server appends reversing movements, so every item's stock
+ * and ledger move — hence the items as well as the catalogue. He stays here: the
+ * preview refetches as a draft, which is where he would go next anyway.
+ */
+const unreceiveMutation = useMutation({
+  mutationFn: () => unreceiveShipment(props.shipmentId),
+  onSuccess: async () => {
+    undoOpen.value = false
+    await queryClient.invalidateQueries({ queryKey: shipmentKeys.all })
+    await queryClient.invalidateQueries({ queryKey: catalogueKeys.all })
+    await queryClient.invalidateQueries({ queryKey: itemKeys.all })
+  },
+})
+
+function openUndo() {
+  unreceiveMutation.reset()
+  undoOpen.value = true
+}
+
+/** A refusal (409) is said in the dialog, where the press was. */
+const undoFailure = computed(() => {
+  const error = unreceiveMutation.error.value
+  return error instanceof Error ? error.message : ''
+})
 </script>
 
 <template>
@@ -278,6 +313,7 @@ function receive() {
         @draft="saveDraft"
         @discard="discardChanges"
         @receive="confirming = true"
+        @unreceive="openUndo"
         @close="toList"
       />
     </div>
@@ -288,6 +324,15 @@ function receive() {
       :consequences="consequences"
       @receive="receive"
       @dismiss="confirming = false"
+    />
+
+    <UnreceiveDialog
+      v-if="undoOpen"
+      :shipment-ref="shipment.ref"
+      :undoing="unreceiveMutation.isPending.value"
+      :write-error="undoFailure"
+      @unreceive="unreceiveMutation.mutate()"
+      @dismiss="undoOpen = false"
     />
   </main>
 </template>

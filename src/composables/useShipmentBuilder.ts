@@ -7,8 +7,12 @@ import {
   updateShipment,
   updateShipmentLine,
 } from '@/api/shipments'
-import type { ApiShipmentDetail, ApiShipmentLineWrite, ApiShipmentUpdate } from '@/types/api'
-import type { CatalogueItem } from '@/types/catalogue'
+import type {
+  ApiItem,
+  ApiShipmentDetail,
+  ApiShipmentLineWrite,
+  ApiShipmentUpdate,
+} from '@/types/api'
 import type { SaveState } from '@/composables/useSaveState'
 import {
   toApiDate,
@@ -19,7 +23,6 @@ import {
   type ShipmentMeta,
 } from '@/types/shipment'
 import {
-  basisToApi,
   formatShipmentRef,
   rateToApi,
   toApiCurrency,
@@ -58,7 +61,7 @@ function blankDraft(): Draft {
       receivedAt: null,
       // The rule that needs no deciding. He changes it on the preview, where he
       // can see what it does.
-      basis: 'by-value',
+      basis: 'by_value',
       notes: '',
     },
     lines: [],
@@ -208,7 +211,7 @@ function headerBody(): ApiShipmentUpdate {
   return {
     supplier_name: meta.value.supplier,
     currency: toApiCurrency(meta.value.invoiceCurrency),
-    allocation_method: basisToApi(meta.value.basis),
+    allocation_method: meta.value.basis,
     // A date he has not typed is not sent; a cleared arrival is sent as null,
     // which is the difference between "unchanged" and "he took it off".
     ...(orderedAt ? { ordered_at: orderedAt } : {}),
@@ -336,7 +339,7 @@ async function saveDraft(): Promise<number | null> {
 export function useShipmentBuilder(
   shipmentId: MaybeRefOrGetter<number | null>,
   detail: MaybeRefOrGetter<ApiShipmentDetail | undefined>,
-  items: MaybeRefOrGetter<CatalogueItem[]>,
+  items: MaybeRefOrGetter<ApiItem[]>,
   /** Whether the catalogue request has answered — an empty catalogue is an answer. */
   itemsSettled: MaybeRefOrGetter<boolean>,
 ) {
@@ -352,7 +355,7 @@ export function useShipmentBuilder(
   /** The names the combobox searches, and what a line's item_id is called. */
   const pickableItems = computed(() =>
     catalogueItems.value
-      .filter((item): item is CatalogueItem & { name: string } => item.name !== null)
+      .filter((item): item is ApiItem & { name: string } => item.name !== null)
       .map((item) => ({ id: item.id, name: item.name })),
   )
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   SButton,
   SInput,
@@ -8,19 +8,22 @@ import {
   SText,
   STextarea,
 } from '@/components/atoms'
-import { ADJUST_REASONS, OTHER_REASON } from '@/data/itemOptions'
 import { DELTA_COLOR, type MovementKind } from '@/types/item'
+import type { ApiAdjustmentReason } from '@/types/itemApi'
 import type { AdjustBasis } from '@/composables/useItemDetail'
+import { MOVEMENT_REASON_LABEL } from '@/utils/format'
 
 /**
- * The only way stock moves. It asks for a reason because a count that changed
- * without one is what this screen exists to prevent, and it writes a movement
- * rather than editing a total. A bottom sheet on the phone, a dialog on the laptop.
+ * The only way stock moves. It asks for a reason and a note because a count that
+ * changed without them is what this screen exists to prevent, and it writes a
+ * movement rather than editing a total. A bottom sheet on the phone, a dialog on
+ * the laptop.
  */
 const props = defineProps<{
   /** What the count stands at now, so `New count` opens on it. */
   stockNow: number
   reasonError: string
+  noteError: string
   amountError: string
   /** The movement this will write, in the Movements-row format. */
   consequence: { delta: string; kind: MovementKind; text: string } | null
@@ -36,8 +39,8 @@ const props = defineProps<{
 const basis = defineModel<AdjustBasis>('basis', { required: true })
 const countDraft = defineModel<string>('countDraft', { required: true })
 const deltaDraft = defineModel<string>('deltaDraft', { required: true })
-const reason = defineModel<string>('reason', { required: true })
-const freeReason = defineModel<string>('freeReason', { required: true })
+const reason = defineModel<ApiAdjustmentReason | ''>('reason', { required: true })
+const note = defineModel<string>('note', { required: true })
 
 const emit = defineEmits<{ record: []; dismiss: [] }>()
 
@@ -46,22 +49,14 @@ const BASIS_OPTIONS: { label: string; value: AdjustBasis }[] = [
   { label: 'New count', value: 'count' },
 ]
 
-const reasonOptions = computed(() =>
-  [...ADJUST_REASONS, OTHER_REASON].map((it) => ({ label: it, value: it })),
+/** The three reasons a hand adjustment may carry on the wire. */
+const REASONS: ApiAdjustmentReason[] = ['damage', 'return', 'miscount']
+const reasonOptions: { label: string; value: ApiAdjustmentReason | '' }[] = REASONS.map(
+  (value) => ({ label: MOVEMENT_REASON_LABEL[value], value }),
 )
-
-const writingOwnReason = computed(() => reason.value === OTHER_REASON)
 
 const sheetEl = ref<HTMLDivElement | null>(null)
 const amountField = ref<InstanceType<typeof SInput> | null>(null)
-const freeField = ref<InstanceType<typeof STextarea> | null>(null)
-
-/** Choosing to write his own reason should put the caret where he writes it. */
-watch(writingOwnReason, async (own) => {
-  if (!own) return
-  await nextTick()
-  freeField.value?.focus()
-})
 
 /** Switching the basis moves the caret to the field that just appeared. */
 watch(basis, async () => {
@@ -152,14 +147,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         :error="pressed && !!reasonError"
         :error-message="reasonError"
       />
-      <!-- The rest is prose, and prose gets the field that holds prose. -->
+      <!-- What happened is prose, and prose gets the field that holds prose. -->
       <STextarea
-        v-if="writingOwnReason"
-        ref="freeField"
-        v-model="freeReason"
+        v-model="note"
+        label="Note"
+        required
+        :size="phone ? 'phone' : undefined"
         :rows="2"
         placeholder="Say what happened."
-        aria-label="Reason"
+        :error="pressed && !!noteError"
+        :error-message="noteError"
       />
 
       <!-- What is about to be written, in the shape he will later read it in. -->

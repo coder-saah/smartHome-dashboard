@@ -1,15 +1,15 @@
 import { computed, reactive, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
-import { OTHER_REASON } from '@/data/itemOptions'
 import { clearDraft, getDraft, setDraft } from '@/stores/itemDrafts'
 import {
   formatDelta,
+  movementKind,
   type ItemDetail,
   type ItemDraft,
-  type Movement,
   type MovementKind,
   type PriceState,
 } from '@/types/item'
-import { formatMoney } from '@/utils/format'
+import type { ApiAdjustmentCreate, ApiAdjustmentReason } from '@/types/itemApi'
+import { formatMoney, MOVEMENT_REASON_LABEL } from '@/utils/format'
 import { toOverrideIntent } from '@/utils/mapper/itemMapper'
 
 /**
@@ -269,8 +269,10 @@ export function useItemDetail(
   const basis = ref<AdjustBasis>('delta')
   const countDraft = ref('')
   const deltaDraft = ref('')
-  const reason = ref('')
-  const freeReason = ref('')
+  /** One of the wire's three; blank until he picks. */
+  const reason = ref<ApiAdjustmentReason | ''>('')
+  /** What happened, in his words. The endpoint requires it alongside the reason. */
+  const note = ref('')
   /** Nothing is red until he has tried to record. */
   const pressed = ref(false)
 
@@ -281,21 +283,20 @@ export function useItemDetail(
     countDraft.value = String(stockNow.value)
     deltaDraft.value = ''
     reason.value = ''
-    freeReason.value = ''
+    note.value = ''
     pressed.value = false
     adjustOpen.value = true
   }
 
   const closeAdjust = () => (adjustOpen.value = false)
 
-  /** The reason that will be written, whichever way he gave it. */
-  const reasonText = computed(() =>
-    reason.value === OTHER_REASON ? freeReason.value.trim() : reason.value,
-  )
-
   /** Stated as what it stops, as every other validation here is. */
   const reasonError = computed(() =>
-    reasonText.value ? '' : 'A movement needs a reason — it is what the history is for.',
+    reason.value ? '' : 'A movement needs a reason — it is what the history is for.',
+  )
+
+  const noteError = computed(() =>
+    note.value.trim() ? '' : 'Say what happened — the note stays with the movement.',
   )
 
   /** Signed, or null while unusable. */
@@ -317,7 +318,7 @@ export function useItemDetail(
     return ''
   })
 
-  const canRecord = computed(() => !reasonError.value && !amountError.value)
+  const canRecord = computed(() => !reasonError.value && !noteError.value && !amountError.value)
 
   /**
    * Read back in the Movements-row format — the shape he will later read it in.
@@ -327,24 +328,23 @@ export function useItemDetail(
     if (resolvedDelta.value === null || resolvedDelta.value === 0) return null
     const delta = resolvedDelta.value
     const balance = stockNow.value + delta
-    return {
-      delta: formatDelta(delta),
-      kind: (delta > 0 ? 'in' : 'out') satisfies MovementKind as MovementKind,
-      text: `· ${reasonText.value || 'a reason'} · balance ${balance}`,
-    }
+    const label = reason.value ? MOVEMENT_REASON_LABEL[reason.value] : 'a reason'
+    const kind: MovementKind = reason.value
+      ? movementKind(reason.value, delta)
+      : delta > 0
+        ? 'in'
+        : 'out'
+    return { delta: formatDelta(delta), kind, text: `· ${label} · balance ${balance}` }
   })
 
   /** It writes a movement, never a total — hence no stock field on this screen. */
-  function recordMovement(): Omit<Movement, 'id' | 'date'> | null {
+  function recordMovement(): ApiAdjustmentCreate | null {
     pressed.value = true
-    if (!canRecord.value || resolvedDelta.value === null) return null
-    const delta = resolvedDelta.value
+    if (!canRecord.value || resolvedDelta.value === null || !reason.value) return null
     return {
-      description: reasonText.value,
-      shortDescription: reasonText.value,
-      delta,
-      balance: stockNow.value + delta,
-      kind: delta > 0 ? 'in' : 'out',
+      quantity_delta: resolvedDelta.value,
+      reason: reason.value,
+      note: note.value.trim(),
     }
   }
 
@@ -383,10 +383,11 @@ export function useItemDetail(
     countDraft,
     deltaDraft,
     reason,
-    freeReason,
+    note,
     pressed,
     stockNow,
     reasonError,
+    noteError,
     amountError,
     canRecord,
     consequence,

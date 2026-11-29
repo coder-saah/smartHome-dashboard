@@ -6,6 +6,8 @@
  * is integer pesewas the whole way to the formatter.
  */
 
+import type { ApiMovement, ApiMovementReason } from './itemApi'
+
 export interface ItemGroupRef {
   id: number
   name: string
@@ -58,28 +60,9 @@ export interface ItemPrice {
 /** Colour of a delta, and nothing else. */
 export type MovementKind = 'in' | 'out' | 'loss'
 
-export interface Movement {
-  id: number
-  /** Already formatted `12 Aug`. */
-  date: string
-  description: string
-  /**
-   * The phone row. Held rather than derived from `description`: the frames
-   * shorten `Shipment SH-014 received` and `Job JB-031 — Adjei residence` by
-   * different rules, so one rule would get one of them wrong.
-   */
-  shortDescription: string
-  delta: number
-  /** Stock after this movement. */
-  balance: number
-  kind: MovementKind
-  /**
-   * The row leads somewhere — the shipment that brought it, the job that used
-   * it. Only those take a hover; a hover on a write-off would promise a screen
-   * that isn't there.
-   */
-  linked?: boolean
-}
+/** `damage` takes the risk ink; a job issue of the same size does not. */
+export const movementKind = (reason: ApiMovementReason, delta: number): MovementKind =>
+  reason === 'damage' ? 'loss' : delta > 0 ? 'in' : 'out'
 
 export interface ItemDerived {
   landedCost: DerivedFigure
@@ -87,7 +70,7 @@ export interface ItemDerived {
   margin: DerivedFigure
   price: ItemPrice
   /** Newest first, as the ledger endpoint returns them. */
-  movements: Movement[]
+  movements: ApiMovement[]
   /**
    * Stock on hand as a number. The Adjust sheet counts from it — reading it off
    * the ledger's last row would read the *oldest* balance.

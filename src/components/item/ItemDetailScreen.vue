@@ -18,7 +18,8 @@ import MovementsCard from '@/components/item/MovementsCard.vue'
 import SellingPriceCard from '@/components/item/SellingPriceCard.vue'
 import { useAdjustItemCount, useArchiveItem, useUpdateItem } from '@/api/hooks/item'
 import { useItemDetail } from '@/composables/useItemDetail'
-import type { ItemDetail, Movement } from '@/types/item'
+import type { ItemDetail } from '@/types/item'
+import type { ApiMovement } from '@/types/itemApi'
 import { formatMoneyWhole } from '@/utils/format'
 import { toItemUpdate, toOverrideIntent, type UnexpressibleClear } from '@/utils/mapper/itemMapper'
 
@@ -60,10 +61,11 @@ const {
   countDraft,
   deltaDraft,
   reason,
-  freeReason,
+  note,
   pressed,
   stockNow,
   reasonError,
+  noteError,
   amountError,
   consequence,
   openAdjust,
@@ -182,15 +184,12 @@ function onPhoto(file: File) {
  * its own reason, so there is nothing for a Save button to batch it with.
  */
 async function onRecord() {
-  const movement = recordMovement()
-  if (!movement) return
+  const body = recordMovement()
+  if (!body) return
 
   adjustError.value = ''
   try {
-    await adjust.mutateAsync({
-      id: props.item.id,
-      body: { quantity_delta: movement.delta, note: movement.description },
-    })
+    await adjust.mutateAsync({ id: props.item.id, body })
     closeAdjust()
   } catch (error) {
     adjustError.value = message(error)
@@ -211,7 +210,7 @@ async function onArchive() {
 }
 
 // The screens these lead to are not built yet.
-const openMovement = (_movement: Movement) => {}
+const openMovement = (_movement: ApiMovement) => {}
 const openAllMovements = () => {}
 </script>
 
@@ -304,7 +303,12 @@ const openAllMovements = () => {}
           @commit="commitOverride"
         />
 
-        <MovementsCard :movements="derived.movements" @adjust="openAdjust" @open="openMovement" />
+        <MovementsCard
+          :movements="derived.movements"
+          :stock-on-hand="derived.stockCount"
+          @adjust="openAdjust"
+          @open="openMovement"
+        />
       </div>
     </div>
   </template>
@@ -315,9 +319,10 @@ const openAllMovements = () => {}
     v-model:count-draft="countDraft"
     v-model:delta-draft="deltaDraft"
     v-model:reason="reason"
-    v-model:free-reason="freeReason"
+    v-model:note="note"
     :stock-now="stockNow"
     :reason-error="reasonError"
+    :note-error="noteError"
     :amount-error="amountError"
     :consequence="consequence"
     :pressed="pressed"

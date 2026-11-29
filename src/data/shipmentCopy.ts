@@ -9,7 +9,8 @@
  * marked where it is still a sample rather than a claim about this shipment.
  */
 
-import type { AllocationBasis, ReadoutSentence } from '@/types/shipment'
+import type { ApiAllocationMethod } from '@/types/api'
+import type { ReadoutSentence } from '@/types/shipment'
 
 /**
  * How far a landed cost has to move before its preview row is marked. Where
@@ -41,10 +42,10 @@ export const SHARED_COST_NOTE = {
  * What each allocation basis means, in one line, under the control. The three
  * are the wire's three: value, unit, and him.
  */
-export const BASIS_NOTES: Record<AllocationBasis, string> = {
-  'by-value': 'Each item carries freight in proportion to its share of product value.',
-  'per-unit': 'Every unit carries the same freight, whatever the unit cost.',
-  override: 'You decide what each line carries, instead of a rule deciding it.',
+export const BASIS_NOTES: Record<ApiAllocationMethod, string> = {
+  by_value: 'Each item carries freight in proportion to its share of product value.',
+  per_unit: 'Every unit carries the same freight, whatever the unit cost.',
+  manual: 'You decide what each line carries, instead of a rule deciding it.',
 }
 
 /**

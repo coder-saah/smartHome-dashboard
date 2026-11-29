@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { SBadge, SCombobox, SInput, SText } from '@/components/atoms'
-import type { CatalogueGroupRef } from '@/types/catalogue'
+import type { ApiGroup } from '@/types/api'
 import { movePercent, toMinor, type PreviewRow } from '@/types/shipment'
 import { formatMargin, formatMarkup, formatMoney, formatShare } from '@/utils/format'
 
@@ -12,7 +12,7 @@ const props = defineProps<{
    * enough is a product decision, not a UI one, so it arrives as a number.
    */
   movedThreshold: number
-  groups: CatalogueGroupRef[]
+  groups: ApiGroup[]
   /** He is deciding the split himself, so `+ Shared` is his to type. */
   manual?: boolean
   readOnly?: boolean
@@ -66,7 +66,7 @@ const landedWasLine = computed(() => {
 
 const sellWasLine = computed(() => {
   if (props.row.previousSellPricePesewas === null) return null
-  const move = movePercent(props.row.sellPricePesewas ?? 0, props.row.previousSellPricePesewas)
+  const move = movePercent(props.row.sellPricePesewas, props.row.previousSellPricePesewas)
   return `was ${formatMoney(props.row.previousSellPricePesewas)} ${arrow(move)}`
 })
 
@@ -161,7 +161,7 @@ function assign(slug: string | number) {
       </template>
 
       <template v-else>
-        <SText type="list-figure">{{ formatMoney(row.sellPricePesewas ?? 0) }}</SText>
+        <SText type="list-figure">{{ formatMoney(row.sellPricePesewas) }}</SText>
         <SText v-if="sellWasLine" type="cell-meta" :color="moved ? 'risk' : undefined">
           {{ sellWasLine }}
         </SText>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { SText } from '@/components/atoms'
 import AllocationPreviewRow from './AllocationPreviewRow.vue'
-import type { CatalogueGroupRef } from '@/types/catalogue'
+import type { ApiGroup } from '@/types/api'
 import type { PreviewRow } from '@/types/shipment'
 
 defineProps<{
@@ -9,7 +9,7 @@ defineProps<{
   /** How far a landed cost must move before its row is marked. A prop, because
    *  where that line sits is a product decision and not a UI one. */
   movedThreshold: number
-  groups: CatalogueGroupRef[]
+  groups: ApiGroup[]
   /** The split is his: `+ Shared` is a field in every row rather than a figure. */
   manual?: boolean
   readOnly?: boolean

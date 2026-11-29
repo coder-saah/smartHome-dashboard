@@ -2,9 +2,9 @@
  * The wire contract, mirroring `openapi.json` exactly: snake_case keys, money as
  * integer pesewas (1 GHS = 100 pesewas), timestamps as ISO date-time strings.
  *
- * Nothing outside `@/api` and `@/utils/mapper` should import these — the rest of
- * the app speaks the view model in `@/types/catalogue`. Keeping the two apart
- * means a backend rename lands in one mapper rather than in every component.
+ * The one hand-written consumer-side copy of the contract. Screens bind to these
+ * shapes as they arrive — there is no rename layer — so a backend change lands
+ * here and the compiler points at every component it touches.
  */
 
 /** The group an item belongs to, embedded on the item row. */
@@ -28,6 +28,12 @@ export interface ApiGroup {
   updated_at: string
 }
 
+/**
+ * `negative` and `out` are facts about the count and hold for every item; `low`
+ * only for an item with a reorder level that is still reordered.
+ */
+export type ApiStockStatus = 'fine' | 'low' | 'out' | 'negative'
+
 /** `GET /items` */
 export interface ApiItem {
   id: number
@@ -41,7 +47,8 @@ export interface ApiItem {
   supplier_url: string | null
   supplier_contact: string | null
   lead_time_days: number | null
-  reorder_level: number
+  /** Null when no level is set: such an item is never low. */
+  reorder_level: number | null
   selling_price_override_pesewas: number | null
   notes: string | null
   image_url: string | null
@@ -49,8 +56,12 @@ export interface ApiItem {
   landed_unit_cost_pesewas: number
   /** Derived: the override if set, else landed cost grown by the group markup. */
   selling_price_pesewas: number
+  /** Derived: margin on the selling price, in basis points. Null with no price. */
+  margin_bps: number | null
   /** Derived: the sum of every stock movement. */
   stock_on_hand: number
+  /** Derived on the server — the one place low, out and below zero are decided. */
+  stock_status: ApiStockStatus
   /** Derived: name or group missing, or supplier_url missing while not discontinued. */
   needs_attention: boolean
   /** Set once the item will not be reordered. Still stocked, still priced, still sold. */
@@ -134,10 +145,22 @@ export interface ApiShipmentLine {
   landed_unit_cost_pesewas: number | null
 }
 
-/** `GET /shipments/{id}` and `GET /shipments/{id}/preview` — the whole document. */
+/** `GET /shipments/{id}` — the whole document. */
 export interface ApiShipmentDetail extends ApiShipment {
   cost_lines: ApiShipmentCostLine[]
   lines: ApiShipmentLine[]
+}
+
+/** A preview line also says what its item will sell at once this is received. */
+export interface ApiShipmentPreviewLine extends ApiShipmentLine {
+  /** The weighted average across lots plus markup, or the item's override. */
+  selling_price_pesewas: number
+}
+
+/** `GET /shipments/{id}/preview`. */
+export interface ApiShipmentPreview extends ApiShipment {
+  cost_lines: ApiShipmentCostLine[]
+  lines: ApiShipmentPreviewLine[]
 }
 
 /** `POST /shipments`. */
@@ -147,7 +170,8 @@ export interface ApiShipmentCreate {
   eta_override?: string | null
   currency: ApiCurrency
   fx_rate_to_ghs?: number
-  allocation_method: ApiAllocationMethod
+  /** Defaults to `by_value`. */
+  allocation_method?: ApiAllocationMethod
   notes?: string
 }
 
@@ -195,9 +219,10 @@ export interface ApiItemCreate {
   supplier_contact?: string
   /** At most 1000 on the wire. */
   lead_time_days?: number
-  reorder_level?: number
+  /** Left out or null: no level, so the item is never low. */
+  reorder_level?: number | null
   /** A fixed price that beats the group markup, in integer pesewas. */
-  selling_price_override_pesewas?: number
+  selling_price_override_pesewas?: number | null
   notes?: string
   image_url?: string
 }

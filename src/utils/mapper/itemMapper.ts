@@ -1,44 +1,25 @@
-import type { CatalogueGroupRef } from '@/types/catalogue'
-import type {
-  DerivedFigure,
-  ItemDerived,
-  ItemDraft,
-  ItemGroupRef,
-  ItemPrice,
-  ItemRecord,
-  Movement,
-  MovementKind,
-} from '@/types/item'
+import type { DerivedFigure, ItemDerived, ItemDraft, ItemPrice, ItemRecord } from '@/types/item'
 import type { ApiItemCreate } from '@/types/api'
-import type { ApiItemDetail, ApiItemUpdate, ApiMovement, ApiMovementReason } from '@/types/itemApi'
-import { formatMarkup, formatMoney, formatShortDate } from '@/utils/format'
-import { formatShipmentRef } from '@/utils/mapper/shipmentMapper'
+import type { ApiItemDetail, ApiItemUpdate, ApiMovement } from '@/types/itemApi'
+import { formatMarkup, formatMoney } from '@/utils/format'
 
 /**
  * Wire → the item screen's view model. Pure functions; `@/api/item` calls them.
+ * Movements are not here: the ledger rows are rendered as they arrive.
  *
- * **Four things the screen draws are not fields on any endpoint**, and are
+ * **Two things the screen draws are not fields on any endpoint**, and are
  * derived here:
  *
- *   1. A movement's **running balance** — walked back from the server's own
- *      `stock_on_hand` rather than accumulated from zero, so the column agrees
- *      with the card above it even if the ledger is ever paginated.
- *   2. A movement's **description** — `reason` + `reference_id` + `note`
- *      composed. See `describe`.
- *   3. **The group default while overridden.** `selling_price_pesewas` *is* the
+ *   1. **The group default while overridden.** `selling_price_pesewas` *is* the
  *      override once one is set, so the figure the formula line offers to return
  *      to is rebuilt from the landed cost and the group's markup — which lives
  *      on `GET /groups`, not on the item.
- *   4. **`weighted, 2 shipments`** — counted off the ledger's distinct
+ *   2. **`weighted, 2 shipments`** — counted off the ledger's distinct
  *      `shipment_in` references, since the lot count is not returned.
  *
- * Formatting: the cards and rows are label / figure / caption triples, so those
- * strings are built here. Anything a component re-formats for itself (a price, a
- * delta, a balance) stays a number.
+ * Formatting: the cards are label / figure / caption triples, so those strings
+ * are built here.
  */
-
-/** `31` → `JB-031`. Jobs have no endpoint yet; the convention is the shipments'. */
-export const formatJobRef = (id: number) => `JB-${String(id).padStart(3, '0')}`
 
 const orEmpty = (value: string | null) => value ?? ''
 
@@ -54,7 +35,7 @@ export function toItemDraft(api: ApiItemDetail): ItemDraft {
     supplierLink: orEmpty(api.supplier_url),
     supplierContact: orEmpty(api.supplier_contact),
     leadDays: orBlank(api.lead_time_days),
-    reorderLevel: String(api.reorder_level),
+    reorderLevel: orBlank(api.reorder_level),
     unit: orEmpty(api.unit),
     notes: orEmpty(api.notes),
     photoUrl: api.image_url,
@@ -73,69 +54,6 @@ export function toItemRecord(api: ApiItemDetail): ItemRecord {
     archivedAt: api.archived_at,
     updatedAt: api.updated_at,
   }
-}
-
-/** `GET /groups` order is already `sort_order`. */
-export const toItemGroups = (groups: CatalogueGroupRef[]): ItemGroupRef[] =>
-  groups.map((group) => ({ id: group.id, name: group.name }))
-
-// --- movements --------------------------------------------------------------
-
-/** `damage` takes the risk ink; a job issue of the same size does not. */
-function toKind(reason: ApiMovementReason, delta: number): MovementKind {
-  if (reason === 'damage') return 'loss'
-  return delta > 0 ? 'in' : 'out'
-}
-
-/** The long form is the laptop row; the short form is the phone's. */
-function describe(row: ApiMovement): { description: string; shortDescription: string } {
-  const note = row.note?.trim() ?? ''
-
-  switch (row.reason) {
-    case 'shipment_in': {
-      const ref = row.reference_id === null ? 'Shipment' : `Shipment ${formatShipmentRef(row.reference_id)}`
-      return { description: note ? `${ref} — ${note}` : `${ref} received`, shortDescription: ref }
-    }
-    case 'job_out': {
-      const ref = row.reference_id === null ? 'Job' : `Job ${formatJobRef(row.reference_id)}`
-      return { description: note ? `${ref} — ${note}` : ref, shortDescription: ref }
-    }
-    case 'return': {
-      const ref = 'Returned to stock'
-      return { description: note ? `${ref} — ${note}` : ref, shortDescription: ref }
-    }
-    case 'damage':
-      return {
-        description: note ? `${note} — written off` : 'Written off',
-        shortDescription: note || 'Written off',
-      }
-    case 'adjustment':
-      return { description: note || 'Count corrected', shortDescription: note || 'Count corrected' }
-  }
-}
-
-/**
- * Newest first, as the endpoint returns. `stockOnHand` anchors the balances: the
- * newest row's balance *is* stock on hand, and each older row's is the one after
- * it less that row's delta.
- */
-export function toMovements(rows: ApiMovement[], stockOnHand: number): Movement[] {
-  let balance = stockOnHand
-
-  return rows.map((row) => {
-    const after = balance
-    balance -= row.quantity_delta
-
-    return {
-      id: row.id,
-      date: formatShortDate(row.occurred_at),
-      ...describe(row),
-      delta: row.quantity_delta,
-      balance: after,
-      kind: toKind(row.reason, row.quantity_delta),
-      linked: row.reference_id !== null,
-    }
-  })
 }
 
 // --- the derived column -----------------------------------------------------
@@ -210,7 +128,7 @@ export function toItemDerived(
     stockOnHand: figure(
       'Stock on hand',
       String(record.stockOnHand),
-      `reorder at ${record.draft.reorderLevel || '0'}`,
+      record.draft.reorderLevel ? `reorder at ${record.draft.reorderLevel}` : 'no reorder level',
     ),
     margin: figure(
       'Margin',
@@ -218,7 +136,7 @@ export function toItemDerived(
       percent === null ? 'no price yet' : `${formatMoney(perUnit)} per unit`,
     ),
     price,
-    movements: movements === null ? [] : toMovements(movements, record.stockOnHand),
+    movements: movements ?? [],
     stockCount: record.stockOnHand,
   }
 }
@@ -246,7 +164,8 @@ export interface ItemUpdatePlan {
 
 /**
  * A draft back onto the wire. Blank text goes as `""` — accepted, and the screen
- * reads it as blank. A blank group or lead time is **omitted** and reported in
+ * reads it as blank. A blank reorder level is sent as null, which the wire takes
+ * as "no level". A blank group or lead time is **omitted** and reported in
  * `unexpressible`: null is a 400 and 0 would be a different claim. See
  * `ApiItemUpdate` for what each limitation costs.
  *
@@ -269,13 +188,17 @@ export function toItemUpdate(draft: ItemDraft): ItemUpdatePlan {
     supplier_name: draft.supplier.trim(),
     supplier_url: draft.supplierLink.trim(),
     supplier_contact: draft.supplierContact.trim(),
-    reorder_level: whole(draft.reorderLevel) ?? 0,
     notes: draft.notes.trim(),
   }
 
   if (draft.groupId !== null) body.group_id = draft.groupId
   if (leadDays !== undefined) body.lead_time_days = leadDays
   if (draft.photoUrl !== null) body.image_url = draft.photoUrl
+
+  // A blank reorder level is null on the wire: no level, so never low. Text
+  // that is not a whole number is left out rather than read as a clear.
+  const reorderLevel = draft.reorderLevel.trim() === '' ? null : whole(draft.reorderLevel)
+  if (reorderLevel !== undefined) body.reorder_level = reorderLevel
 
   return { body, unexpressible }
 }

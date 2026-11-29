@@ -9,7 +9,7 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnline } from '@/composables/useOnline'
 import { ITEM_UNITS } from '@/data/itemOptions'
 import type { ItemDetail } from '@/types/item'
-import { toItemDerived, toItemGroups } from '@/utils/mapper/itemMapper'
+import { toItemDerived } from '@/utils/mapper/itemMapper'
 
 const props = defineProps<{ itemId: number }>()
 
@@ -38,7 +38,7 @@ const movementsQuery = useItemMovements(() => props.itemId)
 const markupBps = computed(() => {
   const record = itemQuery.data.value
   const group = groupsQuery.data.value?.find((it) => it.id === record?.draft.groupId)
-  return group?.defaultMarkupBps ?? null
+  return group?.default_markup_bps ?? null
 })
 
 /** Null until the item lands — the screen below is not mounted before then. */
@@ -50,7 +50,7 @@ const item = computed<ItemDetail | null>(() => {
     id: record.id,
     draft: record.draft,
     derived: toItemDerived(record, markupBps.value, movementsQuery.data.value ?? null),
-    groups: toItemGroups(groupsQuery.data.value ?? []),
+    groups: groupsQuery.data.value ?? [],
     units: ITEM_UNITS,
     savedAt: record.updatedAt,
   }
