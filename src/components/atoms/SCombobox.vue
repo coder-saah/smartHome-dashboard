@@ -17,6 +17,13 @@ const props = defineProps<{
    * inline-create row carries its own create chip beside the field instead.
    */
   createOnEnter?: boolean
+  /**
+   * Leaving is not discarding: clicking or tabbing away closes the list but
+   * keeps what was typed, and coming back picks it up where it was. For a field
+   * that is a row rather than a picker — the half-typed name is his work.
+   * Escape, a pick, or a create still empties it.
+   */
+  keepQuery?: boolean
   /** Mono micro sitting inside the field, right-aligned: `no match in 214 items`. */
   hint?: string
   hideChevron?: boolean
@@ -55,7 +62,7 @@ const listEl = ref<HTMLUListElement | null>(null)
 const rootEl = ref<HTMLDivElement | null>(null)
 
 const displayValue = computed(() => {
-  if (open.value) return query.value
+  if (open.value || (props.keepQuery && query.value)) return query.value
   const match = props.options.find(o => o.value === props.modelValue)
   return match ? match.label : (props.modelValue != null ? String(props.modelValue) : '')
 })
@@ -113,7 +120,7 @@ function onInput(e: Event) {
 }
 
 function onFocus() {
-  setQuery('')
+  if (!props.keepQuery) setQuery('')
   open.value = true
   activeIndex.value = -1
 }
@@ -124,7 +131,7 @@ function onBlur(e: FocusEvent) {
 }
 
 function close() {
-  setQuery('')
+  if (!props.keepQuery) setQuery('')
   open.value = false
   activeIndex.value = -1
 }
