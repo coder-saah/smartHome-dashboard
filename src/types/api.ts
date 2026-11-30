@@ -173,6 +173,8 @@ export interface ApiShipmentCreate {
   /** Defaults to `by_value`. */
   allocation_method?: ApiAllocationMethod
   notes?: string
+  /** Shared costs recorded with the shipment; defaults to none. */
+  cost_lines?: { label: string; amount_pesewas: number }[]
 }
 
 /** `PATCH /shipments/{id}`. `cost_lines` replaces the set wholesale. */

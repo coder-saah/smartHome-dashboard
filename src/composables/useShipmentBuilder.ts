@@ -264,14 +264,13 @@ async function saveDraft(): Promise<number | null> {
         eta_override: body.eta_override ?? null,
         ...(body.fx_rate_to_ghs ? { fx_rate_to_ghs: body.fx_rate_to_ghs } : {}),
         ...(body.notes ? { notes: body.notes } : {}),
+        cost_lines: body.cost_lines ?? [],
       })
       id = created.id
       meta.value = { ...meta.value, id, ref: formatShipmentRef(id) }
       // The draft is the same draft; it is simply no longer the new one.
       stash.delete(NEW_DRAFT)
       activeKey = id
-      // Costs are not part of `POST /shipments`, so they follow it.
-      if (body.cost_lines?.length) await updateShipment(id, { cost_lines: body.cost_lines })
     } else {
       await updateShipment(id, body)
     }
