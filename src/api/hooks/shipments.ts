@@ -1,6 +1,14 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
-import { fetchShipment, fetchShipmentPreview, fetchShipments } from '@/api/shipments'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import {
+  fetchShipment,
+  fetchShipmentPreview,
+  fetchShipments,
+  receiveShipment,
+  unreceiveShipment,
+} from '@/api/shipments'
+import { catalogueKeys } from '@/api/hooks/catalogue'
+import { itemKeys } from '@/api/hooks/item'
 
 export const shipmentKeys = {
   all: ['shipments'] as const,
@@ -43,5 +51,51 @@ export function useShipmentPreview(id: MaybeRefOrGetter<number | null>) {
     queryFn: ({ signal }) => fetchShipmentPreview(shipmentId.value as number, signal),
     enabled: computed(() => shipmentId.value !== null),
     staleTime: 0,
+  })
+}
+
+/** Marked stale, not refetched: each screen reloads what it shows when it mounts. */
+const STALE_ONLY = { refetchType: 'none' } as const
+
+/**
+ * `POST /shipments/{id}/receive`. Stock and landed costs move on the server, so
+ * every shipment, catalogue and item entry is out of date — but the screen that
+ * receives is about to leave, so nothing is refetched here. Refetching would
+ * reload the preview, items and groups for a screen that is unmounting, and hold
+ * the navigation until they answered.
+ */
+export function useReceiveShipment() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: number) => receiveShipment(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: shipmentKeys.all, ...STALE_ONLY })
+      queryClient.invalidateQueries({ queryKey: catalogueKeys.all, ...STALE_ONLY })
+      queryClient.invalidateQueries({ queryKey: itemKeys.all, ...STALE_ONLY })
+    },
+  })
+}
+
+/**
+ * `POST /shipments/{id}/un-receive`. Back to a draft; the server appends reversing
+ * movements, so stock and landed cost move again. The screen stays on the
+ * preview, so what it shows refetches now: the preview itself, and the catalogue
+ * items its rows read landed cost and price from. Groups did not change, and the
+ * item pages are not on screen, so those are only marked.
+ */
+export function useUnreceiveShipment() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: number) => unreceiveShipment(id),
+    onSuccess: async () => {
+      queryClient.invalidateQueries({ queryKey: catalogueKeys.all, ...STALE_ONLY })
+      queryClient.invalidateQueries({ queryKey: itemKeys.all, ...STALE_ONLY })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: shipmentKeys.all }),
+        queryClient.invalidateQueries({ queryKey: catalogueKeys.items() }),
+      ])
+    },
   })
 }

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { catalogueKeys, useCatalogueGroups, useCatalogueItems } from '@/api/hooks/catalogue'
-import { shipmentKeys, useShipmentPreview } from '@/api/hooks/shipments'
-import { itemKeys } from '@/api/hooks/item'
-import { updateItem } from '@/api/item'
 import {
-  receiveShipment,
-  unreceiveShipment,
-  updateShipment,
-} from '@/api/shipments'
+  shipmentKeys,
+  useReceiveShipment,
+  useShipmentPreview,
+  useUnreceiveShipment,
+} from '@/api/hooks/shipments'
+import { updateItem } from '@/api/item'
+import { updateShipment } from '@/api/shipments'
 import { SBanner } from '@/components/atoms'
 import AllocationActionBar from '@/components/shipment/AllocationActionBar.vue'
 import AllocationOverridePanel from '@/components/shipment/AllocationOverridePanel.vue'
@@ -213,37 +213,29 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
-/** Stock and costs move here, on the server. */
-const receiveMutation = useMutation({
-  mutationFn: () => receiveShipment(props.shipmentId),
-  onSuccess: async () => {
-    await queryClient.invalidateQueries({ queryKey: shipmentKeys.all })
-    await queryClient.invalidateQueries({ queryKey: catalogueKeys.all })
-    toList()
-  },
-})
+/** Stock and costs move here, on the server; then he lands on the list. */
+const receiveMutation = useReceiveShipment()
 
 function receive() {
   confirming.value = false
-  receiveMutation.mutate()
+  receiveMutation.mutate(props.shipmentId, { onSuccess: toList })
 }
 
 const undoOpen = ref(false)
 
 /**
- * Back to a draft. The server appends reversing movements, so every item's stock
- * and ledger move — hence the items as well as the catalogue. He stays here: the
- * preview refetches as a draft, which is where he would go next anyway.
+ * Back to a draft. He stays here: the preview refetches as a draft, which is
+ * where he would go next anyway.
  */
-const unreceiveMutation = useMutation({
-  mutationFn: () => unreceiveShipment(props.shipmentId),
-  onSuccess: async () => {
-    undoOpen.value = false
-    await queryClient.invalidateQueries({ queryKey: shipmentKeys.all })
-    await queryClient.invalidateQueries({ queryKey: catalogueKeys.all })
-    await queryClient.invalidateQueries({ queryKey: itemKeys.all })
-  },
-})
+const unreceiveMutation = useUnreceiveShipment()
+
+function unreceive() {
+  unreceiveMutation.mutate(props.shipmentId, {
+    onSuccess: () => {
+      undoOpen.value = false
+    },
+  })
+}
 
 function openUndo() {
   unreceiveMutation.reset()
@@ -325,7 +317,7 @@ const undoFailure = computed(() => {
       :shipment-ref="shipment.ref"
       :undoing="unreceiveMutation.isPending.value"
       :write-error="undoFailure"
-      @unreceive="unreceiveMutation.mutate()"
+      @unreceive="unreceive"
       @dismiss="undoOpen = false"
     />
   </main>
