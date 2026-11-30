@@ -17,7 +17,7 @@ export function useShipments() {
   })
 }
 
-/** `GET /shipments/{id}`. Disabled until there is an id — a new shipment has none. */
+
 export function useShipment(id: MaybeRefOrGetter<number | null>) {
   const shipmentId = computed(() => toValue(id))
 
@@ -25,6 +25,8 @@ export function useShipment(id: MaybeRefOrGetter<number | null>) {
     queryKey: computed(() => shipmentKeys.detail(shipmentId.value ?? 0)),
     queryFn: ({ signal }) => fetchShipment(shipmentId.value as number, signal),
     enabled: computed(() => shipmentId.value !== null),
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   })
 }
 
