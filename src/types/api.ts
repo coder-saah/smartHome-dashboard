@@ -175,6 +175,8 @@ export interface ApiShipmentCreate {
   notes?: string
   /** Shared costs recorded with the shipment; defaults to none. */
   cost_lines?: { label: string; amount_pesewas: number }[]
+  /** Product lines recorded with the shipment, in order; defaults to none. */
+  lines?: ApiShipmentLineWrite[]
 }
 
 /** `PATCH /shipments/{id}`. `cost_lines` replaces the set wholesale. */
@@ -187,6 +189,8 @@ export interface ApiShipmentUpdate {
   allocation_method?: ApiAllocationMethod
   notes?: string
   cost_lines?: { label: string; amount_pesewas: number }[]
+  /** The manual split for the lines named; lines left out keep theirs. */
+  line_allocations?: { line_id: number; manual_allocation_pesewas: number }[]
 }
 
 /**

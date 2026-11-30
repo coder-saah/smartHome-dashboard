@@ -254,27 +254,6 @@ async function saveDraft(): Promise<number | null> {
     const rateHundredths = rateToApi(meta.value.rate)
     const body = headerBody()
 
-    let id = meta.value.id
-    if (id === null) {
-      const created = await createShipment({
-        supplier_name: body.supplier_name ?? '',
-        currency: body.currency ?? 'USD',
-        allocation_method: body.allocation_method ?? 'by_value',
-        ...(body.ordered_at ? { ordered_at: body.ordered_at } : {}),
-        eta_override: body.eta_override ?? null,
-        ...(body.fx_rate_to_ghs ? { fx_rate_to_ghs: body.fx_rate_to_ghs } : {}),
-        ...(body.notes ? { notes: body.notes } : {}),
-        cost_lines: body.cost_lines ?? [],
-      })
-      id = created.id
-      meta.value = { ...meta.value, id, ref: formatShipmentRef(id) }
-      // The draft is the same draft; it is simply no longer the new one.
-      stash.delete(NEW_DRAFT)
-      activeKey = id
-    } else {
-      await updateShipment(id, body)
-    }
-
     // Every line gets its body first, because a name the catalogue has never
     // heard of has to become an item before any line can point at it.
     const pending: { line: InvoiceLine; body: ApiShipmentLineWrite }[] = []
@@ -289,32 +268,61 @@ async function saveDraft(): Promise<number | null> {
       })
     }
 
-    // A line the server already has is edited where it lives; there is no batch
-    // for that, and each one is its own row.
-    for (const { line, body } of pending) {
-      if (line.serverId === null) continue
-      await updateShipmentLine(id, line.serverId, body)
-      Object.assign(line, { itemId: body.item_id, isNew: false })
-    }
-
-    // The ones it has never seen go up together, in the order he typed them —
-    // one insert that lands whole or not at all, answered line for line.
-    const fresh = pending.filter(({ line }) => line.serverId === null)
-    if (fresh.length > 0) {
-      const created = await addShipmentLines(
-        id,
-        fresh.map(({ body }) => body),
-      )
-      fresh.forEach(({ line, body }, index) => {
-        // Written back so a second save updates this line rather than doubling it.
-        Object.assign(line, { serverId: created[index].id, itemId: body.item_id, isNew: false })
+    /** Written back so a second save updates each line rather than doubling it. */
+    const markSaved = (saved: typeof pending, serverIds: number[]) =>
+      saved.forEach(({ line, body }, index) => {
+        Object.assign(line, { serverId: serverIds[index], itemId: body.item_id, isNew: false })
       })
-    }
 
-    // Anything the server still holds that is no longer on screen.
-    const kept = new Set(lines.value.map((line) => line.serverId))
-    for (const lineId of serverLineIds) {
-      if (!kept.has(lineId)) await removeShipmentLine(id, lineId)
+    let id = meta.value.id
+    if (id === null) {
+      // Header, costs and lines go up as one: the server creates all of it or
+      // none of it, so a refused line never leaves a half-made draft behind.
+      const created = await createShipment({
+        supplier_name: body.supplier_name ?? '',
+        currency: body.currency ?? 'USD',
+        allocation_method: body.allocation_method ?? 'by_value',
+        ...(body.ordered_at ? { ordered_at: body.ordered_at } : {}),
+        eta_override: body.eta_override ?? null,
+        ...(body.fx_rate_to_ghs ? { fx_rate_to_ghs: body.fx_rate_to_ghs } : {}),
+        ...(body.notes ? { notes: body.notes } : {}),
+        cost_lines: body.cost_lines ?? [],
+        lines: pending.map(({ body }) => body),
+      })
+      id = created.id
+      meta.value = { ...meta.value, id, ref: formatShipmentRef(id) }
+      // The draft is the same draft; it is simply no longer the new one.
+      stash.delete(NEW_DRAFT)
+      activeKey = id
+      // The server answers lines in the order they were sent.
+      markSaved(pending, created.lines.map((line) => line.id))
+    } else {
+      await updateShipment(id, body)
+
+      // A line the server already has is edited where it lives; there is no batch
+      // for that, and each one is its own row.
+      for (const { line, body } of pending) {
+        if (line.serverId === null) continue
+        await updateShipmentLine(id, line.serverId, body)
+        Object.assign(line, { itemId: body.item_id, isNew: false })
+      }
+
+      // The ones it has never seen go up together, in the order he typed them —
+      // one insert that lands whole or not at all, answered line for line.
+      const fresh = pending.filter(({ line }) => line.serverId === null)
+      if (fresh.length > 0) {
+        const added = await addShipmentLines(
+          id,
+          fresh.map(({ body }) => body),
+        )
+        markSaved(fresh, added.map((line) => line.id))
+      }
+
+      // Anything the server still holds that is no longer on screen.
+      const kept = new Set(lines.value.map((line) => line.serverId))
+      for (const lineId of serverLineIds) {
+        if (!kept.has(lineId)) await removeShipmentLine(id, lineId)
+      }
     }
     serverLineIds = lines.value.map((line) => line.serverId).filter((v): v is number => v !== null)
 

@@ -7,7 +7,6 @@ import {
   receiveShipment,
   unreceiveShipment,
   updateShipment,
-  updateShipmentLine,
 } from '@/api/shipments'
 import { SBanner } from '@/components/atoms'
 import AllocationActionBar from '@/components/shipment/AllocationActionBar.vue'
@@ -115,25 +114,20 @@ const balanced = computed(() => assignedPesewas.value === sharedTotal.value)
 /** A hand-made split has to come to the whole shared cost before it can be sent. */
 const saveBlocked = computed(() => manual.value && !balanced.value)
 
-/**
- * TODO: the lines go one PATCH each — there is no batch endpoint yet, so a
- * failure partway leaves some of them saved. Collapses to a single call once
- * the server takes them together.
- */
+/** The method and the hand-made split go up as one save that lands whole. */
 const draftMutation = useMutation({
-  mutationFn: async () => {
-    await updateShipment(props.shipmentId, {
+  mutationFn: () =>
+    updateShipment(props.shipmentId, {
       allocation_method: allocation.value.basis,
-    })
-    if (!manual.value) return
-    await Promise.all(
-      (allocation.value.sharedValue ?? []).map((entry) =>
-        updateShipmentLine(props.shipmentId, entry.rowId, {
-          manual_allocation_pesewas: entry.value,
-        }),
-      ),
-    )
-  },
+      ...(manual.value
+        ? {
+            line_allocations: (allocation.value.sharedValue ?? []).map((entry) => ({
+              line_id: entry.rowId,
+              manual_allocation_pesewas: entry.value,
+            })),
+          }
+        : {}),
+    }),
   onSuccess: async () => {
     await queryClient.invalidateQueries({ queryKey: shipmentKeys.all })
     // Saved is no longer his alone, so the draft goes back to being untouched.
