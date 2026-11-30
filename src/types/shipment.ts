@@ -41,8 +41,11 @@ export interface ShipmentMeta {
 export interface InvoiceLine {
   /** Local, and the key the table renders by — a row exists before it is saved. */
   id: number;
-  /** The line's id on the backend, null until it has been posted. */
-  serverId: number | null;
+  /**
+   * The share of the shared costs he set by hand on the preview, or null. Not
+   * shown here; it is carried so that saving the lines does not drop it.
+   */
+  manualPesewas: number | null;
   /** The catalogue item this line buys, null while it is still only a name. */
   itemId: number | null;
   itemName: string;

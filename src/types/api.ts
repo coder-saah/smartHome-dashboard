@@ -179,7 +179,11 @@ export interface ApiShipmentCreate {
   lines?: ApiShipmentLineWrite[]
 }
 
-/** `PATCH /shipments/{id}`. `cost_lines` replaces the set wholesale. */
+/**
+ * `PATCH /shipments/{id}`. `cost_lines` and `lines` each replace their set
+ * wholesale; replaced lines come back with new ids. `line_allocations` cannot
+ * be sent with `lines` — the split rides on each line there instead.
+ */
 export interface ApiShipmentUpdate {
   supplier_name?: string
   ordered_at?: string
@@ -191,11 +195,12 @@ export interface ApiShipmentUpdate {
   cost_lines?: { label: string; amount_pesewas: number }[]
   /** The manual split for the lines named; lines left out keep theirs. */
   line_allocations?: { line_id: number; manual_allocation_pesewas: number }[]
+  lines?: ApiShipmentLineWrite[]
 }
 
 /**
- * One entry of the array `POST /shipments/{id}/lines` takes. A new line needs
- * the item, the count and the price.
+ * One entry of `lines` on `POST /shipments` or `PATCH /shipments/{id}`. A line
+ * needs the item, the count and the price.
  */
 export interface ApiShipmentLineWrite {
   item_id: number
@@ -203,12 +208,6 @@ export interface ApiShipmentLineWrite {
   unit_price_pesewas: number
   manual_allocation_pesewas?: number
 }
-
-/**
- * `PATCH .../lines/{lineId}` — "fields to change; omitted fields are left
- * untouched", so a caller changing one figure sends one figure.
- */
-export type ApiShipmentLineUpdate = Partial<ApiShipmentLineWrite>
 
 /**
  * `POST /items` — every field optional, so a name alone creates a stub item.

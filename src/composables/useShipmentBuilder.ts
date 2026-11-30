@@ -1,12 +1,6 @@
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { createItem } from '@/api/item'
-import {
-  addShipmentLines,
-  createShipment,
-  removeShipmentLine,
-  updateShipment,
-  updateShipmentLine,
-} from '@/api/shipments'
+import { createShipment, updateShipment } from '@/api/shipments'
 import type {
   ApiItem,
   ApiShipmentDetail,
@@ -37,8 +31,6 @@ interface Draft {
   meta: ShipmentMeta
   lines: InvoiceLine[]
   costs: SharedCost[]
-  /** The line ids the server had when this draft was hydrated. */
-  serverLineIds: number[]
   nextLineId: number
   nextCostId: number
 }
@@ -66,7 +58,6 @@ function blankDraft(): Draft {
     },
     lines: [],
     costs: [blankCost()],
-    serverLineIds: [],
     nextLineId: 1,
     nextCostId: 1,
   }
@@ -83,7 +74,6 @@ function draftFromApi(detail: ApiShipmentDetail, nameFor: (itemId: number) => st
     meta: toShipmentMeta(detail),
     lines,
     costs: [...costs, blankCost()],
-    serverLineIds: detail.lines.map((line) => line.id),
     nextLineId: Math.max(0, ...lines.map((line) => line.id)) + 1,
     nextCostId: Math.max(0, ...costs.map((cost) => cost.id)) + 1,
   }
@@ -107,7 +97,6 @@ const meta = ref<ShipmentMeta>(initial.meta)
 const lines = ref<InvoiceLine[]>(initial.lines)
 const costs = ref<SharedCost[]>(initial.costs)
 
-let serverLineIds = initial.serverLineIds
 let nextLineId = initial.nextLineId
 let nextCostId = initial.nextCostId
 
@@ -118,7 +107,6 @@ const snapshot = (): Draft => ({
   meta: meta.value,
   lines: lines.value,
   costs: costs.value,
-  serverLineIds,
   nextLineId,
   nextCostId,
 })
@@ -127,7 +115,6 @@ function install(draft: Draft, key: DraftKey) {
   meta.value = draft.meta
   lines.value = draft.lines
   costs.value = draft.costs
-  serverLineIds = draft.serverLineIds
   nextLineId = draft.nextLineId
   nextCostId = draft.nextCostId
   activeKey = key
@@ -264,20 +251,20 @@ async function saveDraft(): Promise<number | null> {
           item_id: await itemIdFor(line),
           quantity: toCount(line.qty),
           unit_price_pesewas: unitPriceToPesewas(line.unitPrice, rateHundredths),
+          // Sent back as it came: the lines are replaced whole, and a split he
+          // set on the preview must survive a save made here.
+          ...(line.manualPesewas !== null
+            ? { manual_allocation_pesewas: line.manualPesewas }
+            : {}),
         },
       })
     }
+    const lineBodies = pending.map(({ body }) => body)
 
-    /** Written back so a second save updates each line rather than doubling it. */
-    const markSaved = (saved: typeof pending, serverIds: number[]) =>
-      saved.forEach(({ line, body }, index) => {
-        Object.assign(line, { serverId: serverIds[index], itemId: body.item_id, isNew: false })
-      })
-
+    // Header, costs and lines go up as one call either way, and the server
+    // writes all of it or none of it: a refused line never leaves half a save.
     let id = meta.value.id
     if (id === null) {
-      // Header, costs and lines go up as one: the server creates all of it or
-      // none of it, so a refused line never leaves a half-made draft behind.
       const created = await createShipment({
         supplier_name: body.supplier_name ?? '',
         currency: body.currency ?? 'USD',
@@ -287,44 +274,21 @@ async function saveDraft(): Promise<number | null> {
         ...(body.fx_rate_to_ghs ? { fx_rate_to_ghs: body.fx_rate_to_ghs } : {}),
         ...(body.notes ? { notes: body.notes } : {}),
         cost_lines: body.cost_lines ?? [],
-        lines: pending.map(({ body }) => body),
+        lines: lineBodies,
       })
       id = created.id
       meta.value = { ...meta.value, id, ref: formatShipmentRef(id) }
       // The draft is the same draft; it is simply no longer the new one.
       stash.delete(NEW_DRAFT)
       activeKey = id
-      // The server answers lines in the order they were sent.
-      markSaved(pending, created.lines.map((line) => line.id))
     } else {
-      await updateShipment(id, body)
-
-      // A line the server already has is edited where it lives; there is no batch
-      // for that, and each one is its own row.
-      for (const { line, body } of pending) {
-        if (line.serverId === null) continue
-        await updateShipmentLine(id, line.serverId, body)
-        Object.assign(line, { itemId: body.item_id, isNew: false })
-      }
-
-      // The ones it has never seen go up together, in the order he typed them —
-      // one insert that lands whole or not at all, answered line for line.
-      const fresh = pending.filter(({ line }) => line.serverId === null)
-      if (fresh.length > 0) {
-        const added = await addShipmentLines(
-          id,
-          fresh.map(({ body }) => body),
-        )
-        markSaved(fresh, added.map((line) => line.id))
-      }
-
-      // Anything the server still holds that is no longer on screen.
-      const kept = new Set(lines.value.map((line) => line.serverId))
-      for (const lineId of serverLineIds) {
-        if (!kept.has(lineId)) await removeShipmentLine(id, lineId)
-      }
+      await updateShipment(id, { ...body, lines: lineBodies })
     }
-    serverLineIds = lines.value.map((line) => line.serverId).filter((v): v is number => v !== null)
+
+    // A name that became an item is that item from now on.
+    for (const { line, body } of pending) {
+      Object.assign(line, { itemId: body.item_id, isNew: false })
+    }
 
     stash.set(id, snapshot())
     saveState.value = 'saved'
@@ -409,7 +373,7 @@ export function useShipmentBuilder(
   function addLine(itemName: string, itemId: number | null) {
     const line: InvoiceLine = {
       id: nextLineId++,
-      serverId: null,
+      manualPesewas: null,
       itemId,
       itemName,
       isNew: itemId === null,

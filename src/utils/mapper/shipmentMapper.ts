@@ -98,7 +98,7 @@ export function toInvoiceLine(
   const rate = rateHundredths > 0 ? rateHundredths / 100 : 1
   return {
     id: api.id,
-    serverId: api.id,
+    manualPesewas: api.manual_allocation_pesewas,
     itemId: api.item_id,
     itemName,
     // Every line that came back is an item the catalogue already holds.

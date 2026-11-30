@@ -77,8 +77,15 @@ const nothingToAllocate = computed(() => lines.value.length === 0 && costCount.v
 
 const close = () => router.push({ name: 'shipments' })
 
-/** Every screen that read this shipment is now looking at a stale copy. */
-const refresh = () => queryClient.invalidateQueries({ queryKey: shipmentKeys.all })
+/**
+ * Every screen that read this shipment is now looking at a stale copy — marked,
+ * not refetched. The only one still mounted is this builder, whose draft is newer
+ * than anything the server could send back (`hydrate` ignores it), so an eager
+ * refetch here would be a wasted `GET /shipments/{id}` that delays the navigation.
+ * The list and the preview refetch when they mount, because they are stale.
+ */
+const refresh = () =>
+  queryClient.invalidateQueries({ queryKey: shipmentKeys.all, refetchType: 'none' })
 
 /** Filed, then shown where it landed: the list he just put it on. */
 async function save() {
