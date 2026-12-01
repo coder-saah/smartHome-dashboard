@@ -92,6 +92,9 @@ function draftFromApi(detail: ApiShipmentDetail, nameFor: (itemId: number) => st
 export const NEW_DRAFT = 'new'
 type DraftKey = number | typeof NEW_DRAFT
 
+/** No draft is open: the last one was saved and let go, so there is nothing to put down. */
+const RELEASED = Symbol('released')
+
 const initial = blankDraft()
 const meta = ref<ShipmentMeta>(initial.meta)
 const lines = ref<InvoiceLine[]>(initial.lines)
@@ -100,7 +103,7 @@ const costs = ref<SharedCost[]>(initial.costs)
 let nextLineId = initial.nextLineId
 let nextCostId = initial.nextCostId
 
-let activeKey: DraftKey = NEW_DRAFT
+let activeKey: DraftKey | typeof RELEASED = NEW_DRAFT
 const stash = new Map<DraftKey, Draft>()
 
 const snapshot = (): Draft => ({
@@ -123,8 +126,23 @@ function install(draft: Draft, key: DraftKey) {
 /** Open the draft this key names, starting a blank one the first time. */
 function openDraft(key: DraftKey) {
   if (key === activeKey) return
-  stash.set(activeKey, snapshot())
+  if (activeKey !== RELEASED) stash.set(activeKey, snapshot())
   install(stash.get(key) ?? blankDraft(), key)
+}
+
+/**
+ * Let go of a draft the server now holds. Once a save has landed, the copy here
+ * is no longer newer than the server's — and the preview may change the
+ * shipment after it (the basis, a manual split). Keeping it would put those
+ * changes back the next time this draft was saved. Released, the next open
+ * hydrates from the server like a first open.
+ *
+ * Called by the screen as it leaves after a save; the refs stay as they are, so
+ * nothing on screen flickers on the way out.
+ */
+export function releaseDraft(id: number) {
+  stash.delete(id)
+  if (activeKey === id) activeKey = RELEASED
 }
 
 /**
@@ -221,6 +239,9 @@ function headerBody(): ApiShipmentUpdate {
 async function itemIdFor(line: InvoiceLine): Promise<number> {
   if (line.itemId !== null) return line.itemId
   const created = await createItem({ name: line.itemName })
+  // Kept at once, not after the save: if the shipment write then fails, the
+  // retry points at this item instead of creating a second one by the same name.
+  line.itemId = created.id
   return created.id
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useCatalogueItems } from '@/api/hooks/catalogue'
+import { catalogueKeys, useCatalogueItems } from '@/api/hooks/catalogue'
 import { shipmentKeys, useShipment } from '@/api/hooks/shipments'
 import ShipmentCostsPane from '@/components/shipment/ShipmentCostsPane.vue'
 import ShipmentHeaderBar from '@/components/shipment/ShipmentHeaderBar.vue'
@@ -7,11 +7,11 @@ import ShipmentLinesPane from '@/components/shipment/ShipmentLinesPane.vue'
 import ShipmentMetaStrip from '@/components/shipment/ShipmentMetaStrip.vue'
 import ShipmentNotesStrip from '@/components/shipment/ShipmentNotesStrip.vue'
 import { useOnline } from '@/composables/useOnline'
-import { useShipmentBuilder } from '@/composables/useShipmentBuilder'
+import { releaseDraft, useShipmentBuilder } from '@/composables/useShipmentBuilder'
 import type { InvoiceLine, SharedCost } from '@/types/shipment'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 /** Null on `/shipments/new`: the shipment has no id until it is saved. */
 const props = defineProps<{ shipmentId: number | null }>()
@@ -78,22 +78,31 @@ const nothingToAllocate = computed(() => lines.value.length === 0 && costCount.v
 const close = () => router.push({ name: 'shipments' })
 
 /**
- * Every screen that read this shipment is now looking at a stale copy — marked,
- * not refetched. The only one still mounted is this builder, whose draft is newer
- * than anything the server could send back (`hydrate` ignores it), so an eager
- * refetch here would be a wasted `GET /shipments/{id}` that delays the navigation.
- * The list and the preview refetch when they mount, because they are stale.
+ * Leave after a save that landed. Every cached read of this shipment is now
+ * stale — marked, not refetched, since this screen is on its way out and the
+ * list and preview refetch as they mount. The catalogue is marked too: the save
+ * may have created stub items the preview has to find by id.
+ *
+ * Then the draft is let go, and once the screen has gone so is the cached detail.
+ * The server holds everything typed here, and the preview may change it next (the
+ * basis, a manual split). Coming back must read that from the server: a kept
+ * draft, or a stale cached detail hydrated into a fresh one, would put the old
+ * values back on the next save.
  */
-const refresh = () =>
+async function leaveSaved(id: number, to: RouteLocationRaw) {
   queryClient.invalidateQueries({ queryKey: shipmentKeys.all, refetchType: 'none' })
+  queryClient.invalidateQueries({ queryKey: catalogueKeys.items(), refetchType: 'none' })
+  releaseDraft(id)
+  await router.push(to)
+  queryClient.removeQueries({ queryKey: shipmentKeys.detail(id) })
+}
 
 /** Filed, then shown where it landed: the list he just put it on. */
 async function save() {
   const id = await saveDraft()
   // A failed save keeps him here with everything he typed; the header says why.
   if (id === null) return
-  await refresh()
-  close()
+  await leaveSaved(id, { name: 'shipments' })
 }
 
 /**
@@ -104,8 +113,7 @@ async function save() {
 async function openPreview() {
   const id = await saveDraft()
   if (id === null) return
-  await refresh()
-  router.push({ name: 'shipment-preview', params: { id } })
+  await leaveSaved(id, { name: 'shipment-preview', params: { id } })
 }
 </script>
 
