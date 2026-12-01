@@ -10,12 +10,15 @@ import { isRetryableError } from './http'
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // A minute of freshness. Remounting a screen inside that window — a tab
-      // switch, a route back — serves the cache without a request.
-      staleTime: 60_000,
-      // Kept for five minutes after the last watcher unmounts, so navigating
-      // away and back paints instantly and revalidates behind the paint.
-      gcTime: 5 * 60_000,
+      // Ten minutes of freshness. Every write in the app invalidates what it
+      // changed, so this only bounds how long a change made elsewhere (another
+      // device) takes to show. Inside it, a tab switch or a route back serves the
+      // cache without a request.
+      staleTime: 10 * 60_000,
+      // Kept for fifteen minutes after the last watcher unmounts — longer than
+      // staleTime, so data is never dropped while it is still fresh, and coming
+      // back paints instantly and revalidates behind the paint.
+      gcTime: 15 * 60_000,
       // Stock and capital figures drive decisions, so coming back to the tab
       // revalidates, and so does regaining the network.
       refetchOnWindowFocus: true,

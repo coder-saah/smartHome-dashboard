@@ -44,17 +44,26 @@ export function useItemMovements(id: MaybeRefOrGetter<number>) {
 
 /**
  * The catalogue is in here because this item is a row on it — a rename, a group
- * change or an override all move that row, none of it visible from here.
+ * change or an override all move that row, none of it visible from here — and
+ * the summary counts its units and value.
+ *
+ * Not `catalogueKeys.all`: that prefix takes the groups with it, and `GET /groups`
+ * holds no figure an item write can change (name, markup, order — no counts). The
+ * item screens watch the groups for the select, so the wider key refetched them
+ * on every save and every adjustment for nothing. Group writes invalidate their own.
  */
 function useItemWriteInvalidation() {
   const queryClient = useQueryClient()
 
   return async (id: number, options?: { stockMoved?: boolean }) => {
-    await queryClient.invalidateQueries({ queryKey: itemKeys.detail(id) })
-    if (options?.stockMoved) {
-      await queryClient.invalidateQueries({ queryKey: itemKeys.movements(id) })
-    }
-    await queryClient.invalidateQueries({ queryKey: catalogueKeys.all })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: itemKeys.detail(id) }),
+      options?.stockMoved
+        ? queryClient.invalidateQueries({ queryKey: itemKeys.movements(id) })
+        : undefined,
+      queryClient.invalidateQueries({ queryKey: catalogueKeys.items() }),
+      queryClient.invalidateQueries({ queryKey: catalogueKeys.summary() }),
+    ])
   }
 }
 
@@ -69,7 +78,11 @@ export function useCreateItem() {
     mutationFn: (body: ApiItemCreate) => createItem(body),
     onSuccess: async (record) => {
       queryClient.setQueryData(itemKeys.detail(record.id), record)
-      await queryClient.invalidateQueries({ queryKey: catalogueKeys.all })
+      // A new row and new counts; the groups are untouched (see above).
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: catalogueKeys.items() }),
+        queryClient.invalidateQueries({ queryKey: catalogueKeys.summary() }),
+      ])
     },
   })
 }
@@ -122,14 +135,12 @@ export interface AdjustmentVariables {
  * the card above it is worse than a moment of staleness. The summary counts units.
  */
 export function useAdjustItemCount() {
-  const queryClient = useQueryClient()
   const invalidate = useItemWriteInvalidation()
 
   return useMutation({
     mutationFn: ({ id, body }: AdjustmentVariables) => createAdjustment(id, body),
     onSuccess: async (_movement, { id }) => {
       await invalidate(id, { stockMoved: true })
-      await queryClient.invalidateQueries({ queryKey: catalogueKeys.summary() })
     },
   })
 }
