@@ -107,7 +107,7 @@ async function onSave() {
   saveError.value = ''
   refused.value = []
 
-  const plan = toItemUpdate(draft)
+  const plan = toItemUpdate(draft, props.item.draft)
 
   if (state.value === 'overridden') {
     const intent = toOverrideIntent(overrideDraft.value)

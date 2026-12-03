@@ -55,9 +55,17 @@ export function useItemMovements(id: MaybeRefOrGetter<number>) {
 function useItemWriteInvalidation() {
   const queryClient = useQueryClient()
 
+  /**
+   * Without `stockMoved` the caller has already put the write's answer — the
+   * whole item, re-derived — into the detail entry, so it is not refetched: that
+   * would be a second read of what the write just returned. A stock move returns
+   * the movement, not the item, so then the item and its ledger are read again.
+   */
   return async (id: number, options?: { stockMoved?: boolean }) => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: itemKeys.detail(id) }),
+      options?.stockMoved
+        ? queryClient.invalidateQueries({ queryKey: itemKeys.detail(id) })
+        : undefined,
       options?.stockMoved
         ? queryClient.invalidateQueries({ queryKey: itemKeys.movements(id) })
         : undefined,
@@ -78,6 +86,8 @@ export function useCreateItem() {
     mutationFn: (body: ApiItemCreate) => createItem(body),
     onSuccess: async (record) => {
       queryClient.setQueryData(itemKeys.detail(record.id), record)
+      // A new item has no movements yet: an empty ledger, not a request to learn it.
+      queryClient.setQueryData(itemKeys.movements(record.id), [])
       // A new row and new counts; the groups are untouched (see above).
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: catalogueKeys.items() }),

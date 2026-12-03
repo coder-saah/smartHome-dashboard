@@ -169,17 +169,22 @@ export interface ItemUpdatePlan {
  * `unexpressible`: null is a 400 and 0 would be a different claim. See
  * `ApiItemUpdate` for what each limitation costs.
  *
+ * Only a field `saved` held a value in counts as a clear. One that was blank
+ * all along is not being emptied, and reporting it would warn on every save of
+ * an item that never had a lead time or a group.
+ *
  * The override is not here, because it is the one field the screen decides from
  * two places — the input and the derived/overridden state. The caller sets
  * `selling_price_override_pesewas` itself: a figure, or null to price it by the
  * group markup again.
  */
-export function toItemUpdate(draft: ItemDraft): ItemUpdatePlan {
+export function toItemUpdate(draft: ItemDraft, saved: ItemDraft): ItemUpdatePlan {
   const unexpressible: UnexpressibleClear[] = []
 
   const leadDays = whole(draft.leadDays)
-  if (leadDays === undefined && draft.leadDays.trim() === '') unexpressible.push('leadTime')
-  if (draft.groupId === null) unexpressible.push('group')
+  const leadCleared = draft.leadDays.trim() === '' && saved.leadDays.trim() !== ''
+  if (leadCleared) unexpressible.push('leadTime')
+  if (draft.groupId === null && saved.groupId !== null) unexpressible.push('group')
 
   const body: ApiItemUpdate = {
     name: draft.name.trim(),
