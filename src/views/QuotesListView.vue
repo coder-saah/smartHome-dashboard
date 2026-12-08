@@ -95,7 +95,7 @@ const starting = ref(false)
 
     <template v-else>
       <QuoteModeBand holding="owner only" />
-      <div class="desk">
+      <div class="desk" :class="{ 'desk--starting': starting }">
         <QuoteListDesk :list="list" :loading="loading" @start="starting = true" />
         <NewQuoteDialog v-if="starting" @close="starting = false" />
       </div>
@@ -112,6 +112,15 @@ const starting = ref(false)
    it — the band is on every owner-side screen, including behind an open one. */
 .desk {
   position: relative;
+}
+
+/* G2 sizes itself against this wrapper (`max-height: calc(100% - 144px)`), so a
+   short list — one quote, or none on the first day — crushed the dialog to a
+   strip with the customer rows clipped out of it. While it is open the wrapper
+   is at least tall enough for the drawn 560px dialog plus its 96px/48px
+   offsets; a long list is already taller and is unaffected. */
+.desk--starting {
+  min-height: 704px;
 }
 
 .failed {

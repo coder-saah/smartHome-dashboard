@@ -28,7 +28,8 @@ const typeName = computed(
   <div class="bar">
     <div class="says">
       <SText type="meta" color="fg-2" class="sentence">
-        Completing draws {{ deviceCount }} devices from stock and writes them to her house record
+        Completing draws {{ deviceCount }} {{ deviceCount === 1 ? 'device' : 'devices' }} from
+        stock and writes {{ deviceCount === 1 ? 'it' : 'them' }} to her house record
         as {{ typeName }}. After this the job is settled. Late receipts can still be added as
         costs.
       </SText>
