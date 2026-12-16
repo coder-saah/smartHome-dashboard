@@ -157,7 +157,17 @@ export interface ApiShipmentPreviewLine extends ApiShipmentLine {
   selling_price_pesewas: number
 }
 
-/** `GET /shipments/{id}/preview`. */
+/**
+ * `POST /shipments/{id}/preview` body: a split he has not saved, laid over the
+ * saved one. Omitted, the preview is of what is saved. Nothing is written.
+ */
+export interface ApiShipmentPreviewRequest {
+  allocation_method?: ApiAllocationMethod
+  /** Lines left out keep their saved share. */
+  line_allocations?: { line_id: number; manual_allocation_pesewas: number }[]
+}
+
+/** `POST /shipments/{id}/preview`. `allocation_method` is the one previewed. */
 export interface ApiShipmentPreview extends ApiShipment {
   cost_lines: ApiShipmentCostLine[]
   lines: ApiShipmentPreviewLine[]

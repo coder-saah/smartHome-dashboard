@@ -9,12 +9,17 @@ import {
 } from '@/api/shipments'
 import { catalogueKeys } from '@/api/hooks/catalogue'
 import { itemKeys } from '@/api/hooks/item'
+import type { ApiShipmentPreviewRequest } from '@/types/api'
 
 export const shipmentKeys = {
   all: ['shipments'] as const,
   list: () => [...shipmentKeys.all, 'list'] as const,
   detail: (id: number) => [...shipmentKeys.all, 'detail', id] as const,
-  preview: (id: number) => [...shipmentKeys.all, 'preview', id] as const,
+  /** Without a request, the saved figures; the id alone is also the prefix of every what-if. */
+  preview: (id: number, request?: ApiShipmentPreviewRequest) =>
+    request
+      ? ([...shipmentKeys.all, 'preview', id, request] as const)
+      : ([...shipmentKeys.all, 'preview', id] as const),
 }
 
 /** `GET /shipments`. Each header carries its own Product and Misc totals. */
@@ -39,18 +44,34 @@ export function useShipment(id: MaybeRefOrGetter<number | null>) {
 }
 
 /**
- * `GET /shipments/{id}/preview`. The allocation is worked out from what is
- * *saved*, so this is deliberately not cached long: the builder writes, then
- * the preview asks what those lines now cost.
+ * `POST /shipments/{id}/preview`. With no request the allocation is worked out
+ * from what is *saved*, so this is deliberately not cached long: the builder
+ * writes, then the preview asks what those lines now cost. With a request it is
+ * the split he has not saved, worked out by the same rule receive uses — the
+ * browser never does that arithmetic itself.
+ *
+ * Each request is its own entry, so flipping between bases asks once each. While
+ * a new answer is on its way the last one stays on screen rather than blanking,
+ * but only for the same shipment.
  */
-export function useShipmentPreview(id: MaybeRefOrGetter<number | null>) {
+export function useShipmentPreview(
+  id: MaybeRefOrGetter<number | null>,
+  request?: MaybeRefOrGetter<ApiShipmentPreviewRequest | undefined>,
+) {
   const shipmentId = computed(() => toValue(id))
 
   return useQuery({
-    queryKey: computed(() => shipmentKeys.preview(shipmentId.value ?? 0)),
-    queryFn: ({ signal }) => fetchShipmentPreview(shipmentId.value as number, signal),
+    queryKey: computed(() => shipmentKeys.preview(shipmentId.value ?? 0, toValue(request))),
+    queryFn: ({ signal }) =>
+      fetchShipmentPreview(shipmentId.value as number, toValue(request), signal),
     enabled: computed(() => shipmentId.value !== null),
-    staleTime: 0,
+    // What is saved is asked again on every look. A what-if is a pure function
+    // of what is saved and the request, so it holds until a write to the
+    // shipment invalidates `shipmentKeys.all` — flipping back to a basis already
+    // asked about costs nothing.
+    staleTime: (query) => (query.queryKey.length > 3 ? Infinity : 0),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === shipmentId.value ? previous : undefined,
   })
 }
 

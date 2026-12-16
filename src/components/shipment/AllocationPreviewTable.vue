@@ -13,6 +13,8 @@ defineProps<{
   /** The split is his: `+ Shared` is a field in every row rather than a figure. */
   manual?: boolean
   readOnly?: boolean
+  /** The worked-out figures are for a split he has not saved. */
+  unsaved?: boolean
 }>()
 
 defineEmits<{
@@ -60,6 +62,7 @@ const COLUMNS = [
       :groups="groups"
       :manual="manual"
       :read-only="readOnly"
+      :unsaved="unsaved"
       @assign-group="$emit('assign-group', row.id, $event)"
       @set-manual="$emit('set-manual', row.id, $event)"
     />

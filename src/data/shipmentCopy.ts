@@ -4,7 +4,7 @@
  *
  * Everything that *is* data now comes from the backend: the list from
  * `GET /shipments`, the draft from `GET /shipments/{id}`, the allocation from
- * `GET /shipments/{id}/preview`. What stays here is prose — a note under a
+ * `POST /shipments/{id}/preview`. What stays here is prose — a note under a
  * control, the sentence the preview reads its own figures out with — and it is
  * marked where it is still a sample rather than a claim about this shipment.
  */

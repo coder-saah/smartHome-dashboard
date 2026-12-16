@@ -20,7 +20,7 @@ import {
   MOVED_ENOUGH_THRESHOLD_PERCENT,
   PREVIEW_COPY,
 } from '@/data/shipmentCopy'
-import type { ApiAllocationMethod } from '@/types/api'
+import type { ApiAllocationMethod, ApiShipmentPreviewRequest } from '@/types/api'
 import { allocationFacts, readoutChips, receiveConsequences } from '@/utils/allocationFacts'
 import { toPreviewRow, toShipmentMeta } from '@/utils/mapper/shipmentMapper'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
@@ -32,7 +32,24 @@ const props = defineProps<{ shipmentId: number }>()
 const router = useRouter()
 const queryClient = useQueryClient()
 
-const previewQuery = useShipmentPreview(() => props.shipmentId)
+/**
+ * The record, for what is *saved*: the preview asked about nothing. A what-if
+ * answers with the method it was asked about, so the header (state, ref, the
+ * saved basis) reads this one. Not `useShipment`: that entry is the builder's,
+ * fetched once and dropped when the builder leaves, so a screen reading it would
+ * be left holding a copy no save can reach — and would call a saved split
+ * unsaved. This one is already loaded, and a saved split refetches it.
+ */
+const savedQuery = useShipmentPreview(() => props.shipmentId)
+
+/**
+ * The unsaved split the preview is asked about; undefined is "what is saved".
+ * Set by the watch below rather than computed, because whether a hand-made
+ * split adds up is read from the rows, and the rows are the preview's answer.
+ */
+const previewRequest = ref<ApiShipmentPreviewRequest | undefined>(undefined)
+
+const previewQuery = useShipmentPreview(() => props.shipmentId, previewRequest)
 const itemsQuery = useCatalogueItems()
 const groupsQuery = useCatalogueGroups()
 
@@ -40,7 +57,7 @@ const groups = computed(() => groupsQuery.data.value ?? [])
 const items = computed(() => itemsQuery.data.value ?? [])
 
 const shipment = computed(() => {
-  const detail = previewQuery.data.value
+  const detail = savedQuery.data.value
   return detail
     ? toShipmentMeta(detail)
     : {
@@ -83,8 +100,9 @@ const confirming = ref(false)
 
 /**
  * Everything on this screen that is his and not yet the record's: the basis he
- * chose, and the lines he has typed a figure into. Nothing here goes to the
- * server until he saves, so the table never re-costs itself under his caret.
+ * chose, and the lines he has typed a figure into. None of it is written until
+ * he saves; the preview is asked what it would do, and a typed figure is only
+ * asked about once he leaves the cell, so the table never re-costs under his caret.
  */
 const allocation = ref<{
   basis: ApiAllocationMethod
@@ -113,6 +131,38 @@ const balanced = computed(() => assignedPesewas.value === sharedTotal.value)
 
 /** A hand-made split has to come to the whole shared cost before it can be sent. */
 const saveBlocked = computed(() => manual.value && !balanced.value)
+
+/** The figures on screen are for a split that is not the record's yet. */
+const unsaved = computed(() => dirty.value && !readOnly.value)
+
+/**
+ * Ask the server what the unsaved split does — the same rule receive uses, so
+ * the preview and the received figures cannot disagree. A hand-made split that
+ * does not add up is not asked about: the server would refuse it, and the last
+ * figures stay up while the override panel says what is missing.
+ */
+watch(
+  [unsaved, () => allocation.value.basis, () => allocation.value.sharedValue, saveBlocked],
+  () => {
+    if (!unsaved.value) {
+      previewRequest.value = undefined
+      return
+    }
+    if (saveBlocked.value) return
+    previewRequest.value = {
+      allocation_method: allocation.value.basis,
+      ...(manual.value && allocation.value.sharedValue
+        ? {
+            line_allocations: allocation.value.sharedValue.map((entry) => ({
+              line_id: entry.rowId,
+              manual_allocation_pesewas: entry.value,
+            })),
+          }
+        : {}),
+    }
+  },
+  { deep: true, immediate: true },
+)
 
 /** The method and the hand-made split go up as one save that lands whole. */
 const draftMutation = useMutation({
@@ -260,6 +310,7 @@ const undoFailure = computed(() => {
         :shared-pesewas="sharedTotal"
         :product-pesewas="productTotal"
         :read-only="readOnly"
+        :unsaved="unsaved"
         @update:basis="setBasis"
       />
 
@@ -274,6 +325,7 @@ const undoFailure = computed(() => {
         :groups="groups"
         :manual="manual && !readOnly"
         :read-only="readOnly"
+        :unsaved="unsaved"
         @assign-group="assignGroup"
         @set-manual="setManual"
       />

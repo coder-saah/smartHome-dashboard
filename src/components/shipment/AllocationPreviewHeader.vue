@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { SSegmented, SText } from '@/components/atoms'
+import { SBadge, SSegmented, SText } from '@/components/atoms'
 import { BASIS_NOTES } from '@/data/shipmentCopy'
 import type { ApiAllocationMethod } from '@/types/api'
 import { formatCedi } from '@/utils/format'
@@ -13,7 +13,16 @@ const props = defineProps<{
   productPesewas: number
   /** A received shipment's figures are history: nothing is pending on them. */
   readOnly?: boolean
+  /** The figures are for a split he has not saved. */
+  unsaved?: boolean
 }>()
+
+/** The chip names the split being shown, in his words. */
+const UNSAVED_LABELS: Record<ApiAllocationMethod, string> = {
+  by_value: 'unsaved · by value',
+  per_unit: 'unsaved · per unit',
+  manual: 'unsaved · your split',
+}
 
 defineEmits<{ 'update:basis': [basis: ApiAllocationMethod] }>()
 
@@ -37,7 +46,11 @@ const subline = computed(() => {
 <template>
   <div class="header">
     <div class="titles">
-      <SText type="sheet-title" as="h1">What the freight did to each item</SText>
+      <span class="title-line">
+        <SText type="sheet-title" as="h1">What the freight did to each item</SText>
+        <!-- Dashed means not-yet: these figures are not the record's. -->
+        <SBadge v-if="unsaved" variant="draft" size="state">{{ UNSAVED_LABELS[basis] }}</SBadge>
+      </span>
       <SText type="cell" as="p" color="fg-2-soft">{{ subline }}</SText>
     </div>
 
@@ -70,6 +83,12 @@ const subline = computed(() => {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+}
+
+.title-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .basis {

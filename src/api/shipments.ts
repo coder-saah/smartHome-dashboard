@@ -3,6 +3,7 @@ import type {
   ApiShipmentCreate,
   ApiShipmentDetail,
   ApiShipmentPreview,
+  ApiShipmentPreviewRequest,
   ApiShipmentUpdate,
 } from '@/types/api'
 import { apiGet, apiSend } from './http'
@@ -21,9 +22,15 @@ export const fetchShipments = (signal?: AbortSignal) =>
 export const fetchShipment = (id: number, signal?: AbortSignal) =>
   apiGet<ApiShipmentDetail>(`/shipments/${id}`, undefined, signal)
 
-/** `GET /shipments/{id}/preview` — what the freight would do to each item. */
-export const fetchShipmentPreview = (id: number, signal?: AbortSignal) =>
-  apiGet<ApiShipmentPreview>(`/shipments/${id}/preview`, undefined, signal)
+/**
+ * `POST /shipments/{id}/preview` — what the freight would do to each item. A
+ * POST only to carry the unsaved split; it writes nothing.
+ */
+export const fetchShipmentPreview = (
+  id: number,
+  request?: ApiShipmentPreviewRequest,
+  signal?: AbortSignal,
+) => apiSend<ApiShipmentPreview>('POST', `/shipments/${id}/preview`, request, signal)
 
 export const createShipment = (body: ApiShipmentCreate) =>
   apiSend<ApiShipmentDetail>('POST', '/shipments', body)
