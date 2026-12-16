@@ -378,20 +378,14 @@ const undoFailure = computed(() => {
 <style scoped>
 .page {
   min-height: 100vh;
-  padding: 48px;
-  background: var(--color-chrome);
+  background: var(--color-bg);
 }
 
 .frame {
   width: 100%;
-  max-width: 1440px;
+  min-height: 100vh;
   min-width: 1100px;
-  margin: 0 auto;
   background: var(--color-bg);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  /* Heavier than a resting card: this opened over the lines. */
-  box-shadow: var(--shadow-elev-2);
   overflow: visible;
   line-height: normal;
 }
@@ -400,11 +394,5 @@ const undoFailure = computed(() => {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
   border-bottom: 1px solid var(--color-line);
-}
-
-@media (max-width: 1200px) {
-  .page {
-    padding: 24px;
-  }
 }
 </style>

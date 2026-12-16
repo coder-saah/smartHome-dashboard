@@ -175,24 +175,18 @@ async function openPreview() {
 <style scoped>
 .page {
   min-height: 100vh;
-  padding: 48px;
-  background: var(--color-chrome);
+  background: var(--color-bg);
 }
 
 .frame {
   width: 100%;
-  max-width: 1440px;
+  min-height: 100vh;
   /* Never done on a phone. Below the degrade point the frame scrolls rather
      than reflowing into a layout that was never designed. */
   min-width: 1100px;
-  margin: 0 auto;
   background: var(--color-bg);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-elev-1);
   /* Not clipped: the combobox in the create row must be able to open past the
-     foot of the table. Every element that reaches a corner is on `--bg`, so
-     the radius still reads. */
+     foot of the table. */
   overflow: visible;
   /* The reference sets no line-height, so rows sit at the fonts' own metrics. */
   line-height: normal;
@@ -201,11 +195,5 @@ async function openPreview() {
 .panes {
   display: grid;
   grid-template-columns: 1.55fr 1fr;
-}
-
-@media (max-width: 1200px) {
-  .page {
-    padding: 24px;
-  }
 }
 </style>

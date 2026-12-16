@@ -53,44 +53,19 @@ const alarmed = computed(() => !online.value || saveState.value === 'failed')
 <style scoped>
 .page {
   min-height: 100vh;
-  padding: 48px;
-  background: var(--color-chrome);
+  background: var(--color-bg);
 }
 
-/* One frame width for the whole app: every section sits under the same app bar,
-   so they may not sit on differently sized sheets. */
+/* The frame is the window: every section fills it edge to edge, under the
+   same app bar, on every device. */
 .frame {
   width: 100%;
-  max-width: 1440px;
-  margin: 0 auto;
+  min-height: 100vh;
   background: var(--color-bg);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-elev-1);
-  /* `clip` rather than `hidden`: it rounds the corners without becoming a
+  /* `clip` rather than `hidden`: it contains overflow without becoming a
      scroll container, so the sticky table header still works. */
   overflow: clip;
   /* The reference sets no line-height, so rows sit at the fonts' own metrics. */
   line-height: normal;
-}
-
-@media (max-width: 1200px) {
-  .page {
-    padding: 24px;
-  }
-}
-
-/* The phone frame is the device — no chrome around it. */
-@media (max-width: 899px) {
-  .page {
-    padding: 0;
-  }
-
-  .frame {
-    min-height: 100vh;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-  }
 }
 </style>
