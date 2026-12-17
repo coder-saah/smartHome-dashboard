@@ -1,18 +1,16 @@
 import type { ApiGroup, ApiItem, ApiSummary } from '@/types/api'
-import type { CatalogueGroupRef, CatalogueItem, CatalogueSummary } from '@/types/catalogue'
-import { toCatalogueItem, toCatalogueSummary, toGroupRef } from '@/utils/mapper/catalogueMapper'
 import { apiGet } from './http'
 
 /**
- * The seam between the wire and the screen. The fetchers below call the real
- * endpoints and map the answers through `@/utils/mapper/catalogueMapper`, so no
- * component ever sees a `_pesewas` key or a snake_case field.
+ * The catalogue's reads, returned as they arrive — screens bind to the wire
+ * shapes in `@/types/api` directly.
  *
- * Search, filter and sort are deliberately not query params yet. `GET /items` is
+ * Search and most filters are deliberately not query params yet. `GET /items` is
  * unpaginated, so the list is fetched once and worked over in memory — that is
  * what lets a keystroke re-filter without a round trip and lets a row explain
- * which keyword matched. The params exist on the endpoint for the day the list
- * paginates; `@/composables/useCatalogueList` is where that switch would land.
+ * which keyword matched. The one exception is the restock filter, read as
+ * `?low_stock=true&sort=stock` so its rows are exactly what the summary's
+ * `items_needing_restock` counts.
  */
 
 /** The sorts `GET /items` does server-side. Ascending only. */
@@ -35,11 +33,8 @@ export interface CatalogueGroupsQuery {
 }
 
 /** `GET /items`. No argument: active items in id order. Unset keys are not sent. */
-export async function fetchItems(
-  query: CatalogueItemsQuery = {},
-  signal?: AbortSignal,
-): Promise<CatalogueItem[]> {
-  const rows = await apiGet<ApiItem[]>(
+export function fetchItems(query: CatalogueItemsQuery = {}, signal?: AbortSignal) {
+  return apiGet<ApiItem[]>(
     '/items',
     {
       q: query.search,
@@ -53,20 +48,14 @@ export async function fetchItems(
     },
     signal,
   )
-  return rows.map(toCatalogueItem)
 }
 
 /** `GET /groups` — every active group, already in `sort_order`. */
-export async function fetchGroups(
-  query: CatalogueGroupsQuery = {},
-  signal?: AbortSignal,
-): Promise<CatalogueGroupRef[]> {
-  const rows = await apiGet<ApiGroup[]>('/groups', { archived: query.archived }, signal)
-  return rows.map(toGroupRef)
+export function fetchGroups(query: CatalogueGroupsQuery = {}, signal?: AbortSignal) {
+  return apiGet<ApiGroup[]>('/groups', { archived: query.archived }, signal)
 }
 
 /** `GET /summary`. */
-export async function fetchSummary(signal?: AbortSignal): Promise<CatalogueSummary> {
-  const api = await apiGet<ApiSummary>('/summary', undefined, signal)
-  return toCatalogueSummary(api)
+export function fetchSummary(signal?: AbortSignal) {
+  return apiGet<ApiSummary>('/summary', undefined, signal)
 }

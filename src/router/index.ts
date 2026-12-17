@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { fallbackRouteName, isModuleEnabled } from '@/config/modules'
 import AllocationPreviewView from '@/views/AllocationPreviewView.vue'
 import CatalogueListView from '@/views/CatalogueListView.vue'
 import CustomerDetailView from '@/views/CustomerDetailView.vue'
@@ -27,6 +28,7 @@ export const router = createRouter({
     {
       path: '/',
       name: 'catalogue',
+      meta: { module: 'catalogue' },
       component: CatalogueListView,
     },
     {
@@ -35,6 +37,7 @@ export const router = createRouter({
       // above `:id` so it wins.
       path: '/items/new',
       name: 'item-new',
+      meta: { module: 'catalogue' },
       component: ItemNewView,
       // The name he could not find is the name he is about to enter.
       props: (route) => ({
@@ -46,6 +49,7 @@ export const router = createRouter({
       // the resource the API names, and the list at `/` is a view of it.
       path: '/items/:id(\\d+)',
       name: 'item-detail',
+      meta: { module: 'catalogue' },
       component: ItemDetailView,
       props: (route) => ({ itemId: Number(route.params.id) }),
     },
@@ -54,12 +58,14 @@ export const router = createRouter({
       // form rather than leaving the item.
       path: '/items/:id(\\d+)/edit',
       name: 'item-edit',
+      meta: { module: 'catalogue' },
       component: ItemEditView,
       props: (route) => ({ itemId: Number(route.params.id) }),
     },
     {
       path: '/shipments',
       name: 'shipments',
+      meta: { module: 'shipments' },
       component: ShipmentsListView,
     },
     {
@@ -68,6 +74,7 @@ export const router = createRouter({
       // not the click that opened a blank form. Declared above `:id` so it wins.
       path: '/shipments/new',
       name: 'shipment-new',
+      meta: { module: 'shipments' },
       component: ShipmentBuilderView,
       props: { shipmentId: null },
     },
@@ -76,18 +83,21 @@ export const router = createRouter({
       // how he says that id out loud, and the screens render it that way.
       path: '/shipments/:id(\\d+)',
       name: 'shipment-builder',
+      meta: { module: 'shipments' },
       component: ShipmentBuilderView,
       props: (route) => ({ shipmentId: Number(route.params.id) }),
     },
     {
       path: '/shipments/:id(\\d+)/preview',
       name: 'shipment-preview',
+      meta: { module: 'shipments' },
       component: AllocationPreviewView,
       props: (route) => ({ shipmentId: Number(route.params.id) }),
     },
     {
       path: '/customers',
       name: 'customers',
+      meta: { module: 'customers' },
       component: CustomerListView,
     },
     {
@@ -96,6 +106,7 @@ export const router = createRouter({
       // above `:id` so it wins.
       path: '/customers/new',
       name: 'customer-new',
+      meta: { module: 'customers' },
       component: CustomerNewView,
       // The name he could not find is the name he is about to enter.
       props: (route) => ({
@@ -106,6 +117,7 @@ export const router = createRouter({
       // Her customer page — module 5, block F.
       path: '/customers/:id(\\d+)',
       name: 'customer-detail',
+      meta: { module: 'customers' },
       component: CustomerDetailView,
       props: (route) => ({ customerId: Number(route.params.id) }),
     },
@@ -114,6 +126,7 @@ export const router = createRouter({
       // goes when she has none to name yet. Out of scope here.
       path: '/customers/:id(\\d+)/house',
       name: 'customer-house',
+      meta: { module: 'customers' },
       component: CustomerPlaceholderView,
       props: (route) => ({ customerId: Number(route.params.id), destination: 'house' }),
     },
@@ -124,6 +137,7 @@ export const router = createRouter({
       // `/items/new` is, though the `\d+` there would not match it anyway.
       path: '/customers/:id(\\d+)/houses/new',
       name: 'house-new',
+      meta: { module: 'customers' },
       component: HouseNewView,
       props: (route) => ({ customerId: Number(route.params.id) }),
     },
@@ -134,6 +148,7 @@ export const router = createRouter({
       // screen is called once he is on it.
       path: '/customers/:id(\\d+)/houses/:houseId(\\d+)',
       name: 'house-detail',
+      meta: { module: 'customers' },
       component: HouseVisitView,
       props: (route) => ({
         customerId: Number(route.params.id),
@@ -145,6 +160,7 @@ export const router = createRouter({
       // and `Edit rooms` both land.
       path: '/customers/:id(\\d+)/houses/:houseId(\\d+)/rooms',
       name: 'house-rooms',
+      meta: { module: 'customers' },
       component: HouseRoomsView,
       props: (route) => ({
         customerId: Number(route.params.id),
@@ -155,6 +171,7 @@ export const router = createRouter({
       // The third — module 5, block C.
       path: '/customers/:id(\\d+)/houses/:houseId(\\d+)/installed',
       name: 'house-installed',
+      meta: { module: 'customers' },
       component: HouseInstalledView,
       props: (route) => ({
         customerId: Number(route.params.id),
@@ -168,6 +185,7 @@ export const router = createRouter({
       // correcting there is a mode of C3's table, and the view redirects.
       path: '/customers/:id(\\d+)/houses/:houseId(\\d+)/installed/:roomId(\\d+)/correct',
       name: 'house-installed-correct',
+      meta: { module: 'customers' },
       component: HouseInstalledCorrectView,
       props: (route) => ({
         customerId: Number(route.params.id),
@@ -179,6 +197,7 @@ export const router = createRouter({
       // The quote list — modules 3+4, block D.
       path: '/quotes',
       name: 'quotes',
+      meta: { module: 'quotes' },
       component: QuotesListView,
     },
     {
@@ -199,6 +218,7 @@ export const router = createRouter({
       // a URL of its own would make the back gesture mean "leave the quote".
       path: '/quotes/:id(\\d+)',
       name: 'quote-detail',
+      meta: { module: 'quotes' },
       component: QuoteBuilderView,
       props: (route) => ({ quoteId: Number(route.params.id) }),
     },
@@ -208,12 +228,14 @@ export const router = createRouter({
       // point the job is the record, and the quote is what it came from.
       path: '/jobs/:id(\\d+)',
       name: 'job-detail',
+      meta: { module: 'jobs' },
       component: JobRecordingView,
       props: (route) => ({ jobId: Number(route.params.id) }),
     },
     {
       path: '/groups',
       name: 'groups',
+      meta: { module: 'groups' },
       component: GroupsMarkupView,
     },
     {
@@ -222,6 +244,15 @@ export const router = createRouter({
       component: DesignSystemView,
     },
   ],
+})
+
+// A module switched off by `VITE_HIDDEN_MODULES` has no reachable address: a
+// bookmark, a typed URL or a link from a screen that is shown all land on the
+// first module that is.
+router.beforeEach((to) => {
+  if (isModuleEnabled(to.meta.module)) return true
+  const fallback = fallbackRouteName()
+  return fallback ? { name: fallback, replace: true } : false
 })
 
 export default router

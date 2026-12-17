@@ -25,7 +25,7 @@ import {
   type QuoteOwnerView,
   type QuoteRoom,
 } from '@/types/quote'
-import type { CatalogueItem } from '@/types/catalogue'
+import type { ApiItem } from '@/types/api'
 
 /**
  * The quote builder's draft. The view owns the queries; this owns what he is
@@ -59,7 +59,7 @@ interface Options {
   ownerView: Ref<QuoteOwnerView | null>
   rooms: Ref<QuoteRoom[]>
   /** The whole catalogue, fetched once and searched in memory. */
-  catalogue: Ref<CatalogueItem[]>
+  catalogue: Ref<ApiItem[]>
   online: Ref<boolean>
 }
 
@@ -260,7 +260,7 @@ export function useQuoteBuilder({ quoteId, ownerView, rooms, catalogue, online }
   // --- the catalogue --------------------------------------------------------
 
   const catalogueById = computed(() => {
-    const map = new Map<number, CatalogueItem>()
+    const map = new Map<number, ApiItem>()
     for (const item of catalogue.value) map.set(item.id, item)
     return map
   })
@@ -278,7 +278,7 @@ export function useQuoteBuilder({ quoteId, ownerView, rooms, catalogue, online }
    * matches name and keywords only, and a request per keystroke is exactly the
    * traffic this screen is built to avoid.
    */
-  function search(query: string): CatalogueItem[] {
+  function search(query: string): ApiItem[] {
     const needle = query.trim().toLowerCase()
     if (!needle) return catalogue.value
     return catalogue.value.filter((item) =>
@@ -293,8 +293,8 @@ export function useQuoteBuilder({ quoteId, ownerView, rooms, catalogue, online }
   /** A line he added, given the shape every row renders. */
   function materialise(added: AddedLine): QuoteLine {
     const item = catalogueById.value.get(added.itemId)
-    const unit = item?.sellPricePesewas ?? 0
-    const cost = item?.landedCostPesewas ?? 0
+    const unit = item?.selling_price_pesewas ?? 0
+    const cost = item?.landed_unit_cost_pesewas ?? 0
     return {
       id: added.tempId,
       roomId: added.roomId,
@@ -469,7 +469,7 @@ export function useQuoteBuilder({ quoteId, ownerView, rooms, catalogue, online }
    * to its line rather than starting a second — the API has no merge, and two
    * lines for one product is not what he meant.
    */
-  function add(item: CatalogueItem) {
+  function add(item: ApiItem) {
     const roomId = roomIdToApi(activeRoomId.value)
     const existing = lines.value.find(
       (line) => !line.isRemoved && line.roomId === roomId && line.itemId === item.id,

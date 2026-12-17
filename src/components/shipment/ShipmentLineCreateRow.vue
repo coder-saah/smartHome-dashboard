@@ -61,6 +61,7 @@ defineExpose({ focus: () => field.value?.focus() })
       :hint="hint"
       hide-chevron
       create-on-enter
+      keep-query
       size="row"
       placeholder="Add an item…"
       aria-label="Add an invoice line"
@@ -70,13 +71,10 @@ defineExpose({ focus: () => field.value?.focus() })
 
     <!-- Appears only when there is nothing to match, and creates in place.
 
-         On `mousedown`, not `click`: the combobox closes itself on any mousedown
-         outside its own root, and this chip is outside it. That close empties the
-         query, which empties `trimmed` and takes this button back out of the DOM
-         — all before a `click` could ever fire. Mousedown at the button runs
-         before the document-level one that closes the field, so the name is still
-         here to read. `.prevent` keeps the caret in the field rather than handing
-         it to a button that is about to disappear. -->
+         `keep-query` on the field means clicking away no longer throws the typed
+         name out, so the chip stays put and can still be pressed afterwards.
+         On `mousedown` all the same: `.prevent` keeps the caret in the field
+         rather than handing it to a button that is about to disappear. -->
     <SButton
       v-if="noMatch"
       variant="create"

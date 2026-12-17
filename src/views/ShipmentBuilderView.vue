@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useCatalogueItems } from '@/api/hooks/catalogue'
+import { catalogueKeys, useCatalogueItems } from '@/api/hooks/catalogue'
 import { shipmentKeys, useShipment } from '@/api/hooks/shipments'
 import ShipmentCostsPane from '@/components/shipment/ShipmentCostsPane.vue'
 import ShipmentHeaderBar from '@/components/shipment/ShipmentHeaderBar.vue'
@@ -7,11 +7,11 @@ import ShipmentLinesPane from '@/components/shipment/ShipmentLinesPane.vue'
 import ShipmentMetaStrip from '@/components/shipment/ShipmentMetaStrip.vue'
 import ShipmentNotesStrip from '@/components/shipment/ShipmentNotesStrip.vue'
 import { useOnline } from '@/composables/useOnline'
-import { useShipmentBuilder } from '@/composables/useShipmentBuilder'
+import { releaseDraft, useShipmentBuilder } from '@/composables/useShipmentBuilder'
 import type { InvoiceLine, SharedCost } from '@/types/shipment'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 /** Null on `/shipments/new`: the shipment has no id until it is saved. */
 const props = defineProps<{ shipmentId: number | null }>()
@@ -77,16 +77,32 @@ const nothingToAllocate = computed(() => lines.value.length === 0 && costCount.v
 
 const close = () => router.push({ name: 'shipments' })
 
-/** Every screen that read this shipment is now looking at a stale copy. */
-const refresh = () => queryClient.invalidateQueries({ queryKey: shipmentKeys.all })
+/**
+ * Leave after a save that landed. Every cached read of this shipment is now
+ * stale — marked, not refetched, since this screen is on its way out and the
+ * list and preview refetch as they mount. The catalogue is marked too: the save
+ * may have created stub items the preview has to find by id.
+ *
+ * Then the draft is let go, and once the screen has gone so is the cached detail.
+ * The server holds everything typed here, and the preview may change it next (the
+ * basis, a manual split). Coming back must read that from the server: a kept
+ * draft, or a stale cached detail hydrated into a fresh one, would put the old
+ * values back on the next save.
+ */
+async function leaveSaved(id: number, to: RouteLocationRaw) {
+  queryClient.invalidateQueries({ queryKey: shipmentKeys.all, refetchType: 'none' })
+  queryClient.invalidateQueries({ queryKey: catalogueKeys.items(), refetchType: 'none' })
+  releaseDraft(id)
+  await router.push(to)
+  queryClient.removeQueries({ queryKey: shipmentKeys.detail(id) })
+}
 
 /** Filed, then shown where it landed: the list he just put it on. */
 async function save() {
   const id = await saveDraft()
   // A failed save keeps him here with everything he typed; the header says why.
   if (id === null) return
-  await refresh()
-  close()
+  await leaveSaved(id, { name: 'shipments' })
 }
 
 /**
@@ -97,8 +113,7 @@ async function save() {
 async function openPreview() {
   const id = await saveDraft()
   if (id === null) return
-  await refresh()
-  router.push({ name: 'shipment-preview', params: { id } })
+  await leaveSaved(id, { name: 'shipment-preview', params: { id } })
 }
 </script>
 
@@ -160,24 +175,18 @@ async function openPreview() {
 <style scoped>
 .page {
   min-height: 100vh;
-  padding: 48px;
-  background: var(--color-chrome);
+  background: var(--color-bg);
 }
 
 .frame {
   width: 100%;
-  max-width: 1440px;
+  min-height: 100vh;
   /* Never done on a phone. Below the degrade point the frame scrolls rather
      than reflowing into a layout that was never designed. */
   min-width: 1100px;
-  margin: 0 auto;
   background: var(--color-bg);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-elev-1);
   /* Not clipped: the combobox in the create row must be able to open past the
-     foot of the table. Every element that reaches a corner is on `--bg`, so
-     the radius still reads. */
+     foot of the table. */
   overflow: visible;
   /* The reference sets no line-height, so rows sit at the fonts' own metrics. */
   line-height: normal;
@@ -186,11 +195,5 @@ async function openPreview() {
 .panes {
   display: grid;
   grid-template-columns: 1.55fr 1fr;
-}
-
-@media (max-width: 1200px) {
-  .page {
-    padding: 24px;
-  }
 }
 </style>

@@ -1,7 +1,4 @@
-/**
- * The wire contract for one item, mirroring `openapi.json`. Only `@/api` and
- * `@/utils/mapper` import these; everything else speaks `@/types/item`.
- */
+/** The wire contract for one item, mirroring `openapi.json`. */
 
 import type { ApiItem } from './api'
 
@@ -37,19 +34,29 @@ export interface ApiItemUpdate {
   supplier_contact?: string
   /** At most 1000 on the wire. */
   lead_time_days?: number
-  reorder_level?: number
+  /** Null clears the level: the item is then never low. */
+  reorder_level?: number | null
   /** Null returns the item to its group markup. */
   selling_price_override_pesewas?: number | null
   notes?: string
   image_url?: string
 }
 
-export type ApiMovementReason = 'shipment_in' | 'job_out' | 'adjustment' | 'return' | 'damage'
+export type ApiMovementReason =
+  | 'shipment_in'
+  | 'job_out'
+  | 'adjustment'
+  | 'return'
+  | 'damage'
+  | 'job_reversal'
+  | 'miscount'
+
+/** The reasons a hand adjustment may carry. */
+export type ApiAdjustmentReason = 'damage' | 'return' | 'miscount'
 
 /**
  * One row of the append-only ledger, from `GET /items/{id}/movements` (newest
- * first). Note what is *not* here: a running balance, and any composed
- * description. Both are derived — see `@/utils/mapper/itemMapper`.
+ * first). Rendered as it arrives; there is no running balance on the wire.
  */
 export interface ApiMovement {
   id: number
@@ -57,18 +64,19 @@ export interface ApiMovement {
   /** Positive adds stock, negative removes it. */
   quantity_delta: number
   reason: ApiMovementReason
-  /** A shipment id on `shipment_in`; null on a manual adjustment. */
+  /** A shipment id on `shipment_in`, a job id on `job_out` / `job_reversal`; else null. */
   reference_id: number | null
   note: string | null
   occurred_at: string
 }
 
 /**
- * `POST /items/{id}/adjustments`. Both fields required — the endpoint's rule and
+ * `POST /items/{id}/adjustments`. Every field required — the endpoint's rule and
  * the screen's. It appends a movement, so `stock_on_hand` moves by this delta.
  */
 export interface ApiAdjustmentCreate {
   quantity_delta: number
+  reason: ApiAdjustmentReason
   /** Trimmed, and a blank one is rejected. */
   note: string
 }

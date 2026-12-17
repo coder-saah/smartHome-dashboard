@@ -1,14 +1,12 @@
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { createItem } from '@/api/item'
-import {
-  addShipmentLines,
-  createShipment,
-  removeShipmentLine,
-  updateShipment,
-  updateShipmentLine,
-} from '@/api/shipments'
-import type { ApiShipmentDetail, ApiShipmentLineWrite, ApiShipmentUpdate } from '@/types/api'
-import type { CatalogueItem } from '@/types/catalogue'
+import { createShipment, updateShipment } from '@/api/shipments'
+import type {
+  ApiItem,
+  ApiShipmentDetail,
+  ApiShipmentLineWrite,
+  ApiShipmentUpdate,
+} from '@/types/api'
 import type { SaveState } from '@/composables/useSaveState'
 import {
   toApiDate,
@@ -19,7 +17,6 @@ import {
   type ShipmentMeta,
 } from '@/types/shipment'
 import {
-  basisToApi,
   formatShipmentRef,
   rateToApi,
   toApiCurrency,
@@ -34,8 +31,6 @@ interface Draft {
   meta: ShipmentMeta
   lines: InvoiceLine[]
   costs: SharedCost[]
-  /** The line ids the server had when this draft was hydrated. */
-  serverLineIds: number[]
   nextLineId: number
   nextCostId: number
 }
@@ -58,12 +53,11 @@ function blankDraft(): Draft {
       receivedAt: null,
       // The rule that needs no deciding. He changes it on the preview, where he
       // can see what it does.
-      basis: 'by-value',
+      basis: 'by_value',
       notes: '',
     },
     lines: [],
     costs: [blankCost()],
-    serverLineIds: [],
     nextLineId: 1,
     nextCostId: 1,
   }
@@ -80,7 +74,6 @@ function draftFromApi(detail: ApiShipmentDetail, nameFor: (itemId: number) => st
     meta: toShipmentMeta(detail),
     lines,
     costs: [...costs, blankCost()],
-    serverLineIds: detail.lines.map((line) => line.id),
     nextLineId: Math.max(0, ...lines.map((line) => line.id)) + 1,
     nextCostId: Math.max(0, ...costs.map((cost) => cost.id)) + 1,
   }
@@ -99,23 +92,24 @@ function draftFromApi(detail: ApiShipmentDetail, nameFor: (itemId: number) => st
 export const NEW_DRAFT = 'new'
 type DraftKey = number | typeof NEW_DRAFT
 
+/** No draft is open: the last one was saved and let go, so there is nothing to put down. */
+const RELEASED = Symbol('released')
+
 const initial = blankDraft()
 const meta = ref<ShipmentMeta>(initial.meta)
 const lines = ref<InvoiceLine[]>(initial.lines)
 const costs = ref<SharedCost[]>(initial.costs)
 
-let serverLineIds = initial.serverLineIds
 let nextLineId = initial.nextLineId
 let nextCostId = initial.nextCostId
 
-let activeKey: DraftKey = NEW_DRAFT
+let activeKey: DraftKey | typeof RELEASED = NEW_DRAFT
 const stash = new Map<DraftKey, Draft>()
 
 const snapshot = (): Draft => ({
   meta: meta.value,
   lines: lines.value,
   costs: costs.value,
-  serverLineIds,
   nextLineId,
   nextCostId,
 })
@@ -124,7 +118,6 @@ function install(draft: Draft, key: DraftKey) {
   meta.value = draft.meta
   lines.value = draft.lines
   costs.value = draft.costs
-  serverLineIds = draft.serverLineIds
   nextLineId = draft.nextLineId
   nextCostId = draft.nextCostId
   activeKey = key
@@ -133,8 +126,23 @@ function install(draft: Draft, key: DraftKey) {
 /** Open the draft this key names, starting a blank one the first time. */
 function openDraft(key: DraftKey) {
   if (key === activeKey) return
-  stash.set(activeKey, snapshot())
+  if (activeKey !== RELEASED) stash.set(activeKey, snapshot())
   install(stash.get(key) ?? blankDraft(), key)
+}
+
+/**
+ * Let go of a draft the server now holds. Once a save has landed, the copy here
+ * is no longer newer than the server's — and the preview may change the
+ * shipment after it (the basis, a manual split). Keeping it would put those
+ * changes back the next time this draft was saved. Released, the next open
+ * hydrates from the server like a first open.
+ *
+ * Called by the screen as it leaves after a save; the refs stay as they are, so
+ * nothing on screen flickers on the way out.
+ */
+export function releaseDraft(id: number) {
+  stash.delete(id)
+  if (activeKey === id) activeKey = RELEASED
 }
 
 /**
@@ -208,7 +216,7 @@ function headerBody(): ApiShipmentUpdate {
   return {
     supplier_name: meta.value.supplier,
     currency: toApiCurrency(meta.value.invoiceCurrency),
-    allocation_method: basisToApi(meta.value.basis),
+    allocation_method: meta.value.basis,
     // A date he has not typed is not sent; a cleared arrival is sent as null,
     // which is the difference between "unchanged" and "he took it off".
     ...(orderedAt ? { ordered_at: orderedAt } : {}),
@@ -231,6 +239,9 @@ function headerBody(): ApiShipmentUpdate {
 async function itemIdFor(line: InvoiceLine): Promise<number> {
   if (line.itemId !== null) return line.itemId
   const created = await createItem({ name: line.itemName })
+  // Kept at once, not after the save: if the shipment write then fails, the
+  // retry points at this item instead of creating a second one by the same name.
+  line.itemId = created.id
   return created.id
 }
 
@@ -251,28 +262,6 @@ async function saveDraft(): Promise<number | null> {
     const rateHundredths = rateToApi(meta.value.rate)
     const body = headerBody()
 
-    let id = meta.value.id
-    if (id === null) {
-      const created = await createShipment({
-        supplier_name: body.supplier_name ?? '',
-        currency: body.currency ?? 'USD',
-        allocation_method: body.allocation_method ?? 'by_value',
-        ...(body.ordered_at ? { ordered_at: body.ordered_at } : {}),
-        eta_override: body.eta_override ?? null,
-        ...(body.fx_rate_to_ghs ? { fx_rate_to_ghs: body.fx_rate_to_ghs } : {}),
-        ...(body.notes ? { notes: body.notes } : {}),
-      })
-      id = created.id
-      meta.value = { ...meta.value, id, ref: formatShipmentRef(id) }
-      // The draft is the same draft; it is simply no longer the new one.
-      stash.delete(NEW_DRAFT)
-      activeKey = id
-      // Costs are not part of `POST /shipments`, so they follow it.
-      if (body.cost_lines?.length) await updateShipment(id, { cost_lines: body.cost_lines })
-    } else {
-      await updateShipment(id, body)
-    }
-
     // Every line gets its body first, because a name the catalogue has never
     // heard of has to become an item before any line can point at it.
     const pending: { line: InvoiceLine; body: ApiShipmentLineWrite }[] = []
@@ -283,38 +272,44 @@ async function saveDraft(): Promise<number | null> {
           item_id: await itemIdFor(line),
           quantity: toCount(line.qty),
           unit_price_pesewas: unitPriceToPesewas(line.unitPrice, rateHundredths),
+          // Sent back as it came: the lines are replaced whole, and a split he
+          // set on the preview must survive a save made here.
+          ...(line.manualPesewas !== null
+            ? { manual_allocation_pesewas: line.manualPesewas }
+            : {}),
         },
       })
     }
+    const lineBodies = pending.map(({ body }) => body)
 
-    // A line the server already has is edited where it lives; there is no batch
-    // for that, and each one is its own row.
+    // Header, costs and lines go up as one call either way, and the server
+    // writes all of it or none of it: a refused line never leaves half a save.
+    let id = meta.value.id
+    if (id === null) {
+      const created = await createShipment({
+        supplier_name: body.supplier_name ?? '',
+        currency: body.currency ?? 'USD',
+        allocation_method: body.allocation_method ?? 'by_value',
+        ...(body.ordered_at ? { ordered_at: body.ordered_at } : {}),
+        eta_override: body.eta_override ?? null,
+        ...(body.fx_rate_to_ghs ? { fx_rate_to_ghs: body.fx_rate_to_ghs } : {}),
+        ...(body.notes ? { notes: body.notes } : {}),
+        cost_lines: body.cost_lines ?? [],
+        lines: lineBodies,
+      })
+      id = created.id
+      meta.value = { ...meta.value, id, ref: formatShipmentRef(id) }
+      // The draft is the same draft; it is simply no longer the new one.
+      stash.delete(NEW_DRAFT)
+      activeKey = id
+    } else {
+      await updateShipment(id, { ...body, lines: lineBodies })
+    }
+
+    // A name that became an item is that item from now on.
     for (const { line, body } of pending) {
-      if (line.serverId === null) continue
-      await updateShipmentLine(id, line.serverId, body)
       Object.assign(line, { itemId: body.item_id, isNew: false })
     }
-
-    // The ones it has never seen go up together, in the order he typed them —
-    // one insert that lands whole or not at all, answered line for line.
-    const fresh = pending.filter(({ line }) => line.serverId === null)
-    if (fresh.length > 0) {
-      const created = await addShipmentLines(
-        id,
-        fresh.map(({ body }) => body),
-      )
-      fresh.forEach(({ line, body }, index) => {
-        // Written back so a second save updates this line rather than doubling it.
-        Object.assign(line, { serverId: created[index].id, itemId: body.item_id, isNew: false })
-      })
-    }
-
-    // Anything the server still holds that is no longer on screen.
-    const kept = new Set(lines.value.map((line) => line.serverId))
-    for (const lineId of serverLineIds) {
-      if (!kept.has(lineId)) await removeShipmentLine(id, lineId)
-    }
-    serverLineIds = lines.value.map((line) => line.serverId).filter((v): v is number => v !== null)
 
     stash.set(id, snapshot())
     saveState.value = 'saved'
@@ -336,7 +331,7 @@ async function saveDraft(): Promise<number | null> {
 export function useShipmentBuilder(
   shipmentId: MaybeRefOrGetter<number | null>,
   detail: MaybeRefOrGetter<ApiShipmentDetail | undefined>,
-  items: MaybeRefOrGetter<CatalogueItem[]>,
+  items: MaybeRefOrGetter<ApiItem[]>,
   /** Whether the catalogue request has answered — an empty catalogue is an answer. */
   itemsSettled: MaybeRefOrGetter<boolean>,
 ) {
@@ -352,7 +347,7 @@ export function useShipmentBuilder(
   /** The names the combobox searches, and what a line's item_id is called. */
   const pickableItems = computed(() =>
     catalogueItems.value
-      .filter((item): item is CatalogueItem & { name: string } => item.name !== null)
+      .filter((item): item is ApiItem & { name: string } => item.name !== null)
       .map((item) => ({ id: item.id, name: item.name })),
   )
 
@@ -399,7 +394,7 @@ export function useShipmentBuilder(
   function addLine(itemName: string, itemId: number | null) {
     const line: InvoiceLine = {
       id: nextLineId++,
-      serverId: null,
+      manualPesewas: null,
       itemId,
       itemName,
       isNew: itemId === null,

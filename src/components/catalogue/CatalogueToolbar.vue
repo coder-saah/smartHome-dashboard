@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { SFilterChip, SInput, SSelect } from '@/components/atoms'
-import { ALL_GROUPS, type CatalogueGroupRef, type GroupFilter } from '@/types/catalogue'
+import type { ApiGroup } from '@/types/api'
+import { ALL_GROUPS, type GroupFilter } from '@/types/catalogue'
 import { formatCount } from '@/utils/format'
 
 const props = defineProps<{
   totalCount: number
-  lowStockCount: number
-  attentionCount: number
+  /** From `GET /summary`; absent until it lands, and the chip waits with it. */
+  lowStockCount?: number
+  attentionCount?: number
   lowStockOnly: boolean
   attentionOnly: boolean
   /** From `GET /groups`, already in `sort_order`. */
-  groups: CatalogueGroupRef[]
+  groups: ApiGroup[]
 }>()
 
 const query = defineModel<string>('query', { required: true })
@@ -37,7 +39,7 @@ const groupOptions = computed(() => [
     />
 
     <SFilterChip
-      v-if="lowStockCount > 0"
+      v-if="lowStockCount"
       variant="risk-filled"
       :selected="lowStockOnly"
       @click="$emit('toggleLowStock')"
@@ -46,7 +48,7 @@ const groupOptions = computed(() => [
     </SFilterChip>
 
     <SFilterChip
-      v-if="attentionCount > 0"
+      v-if="attentionCount"
       variant="risk-outlined"
       :selected="attentionOnly"
       @click="$emit('toggleAttention')"

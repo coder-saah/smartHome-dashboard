@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { SText } from '@/components/atoms'
 import CatalogueTableRow from './CatalogueTableRow.vue'
-import type { CatalogueItem, SortColumn, SortDirection } from '@/types/catalogue'
+import type { ApiItem } from '@/types/api'
+import type { SortColumn, SortDirection } from '@/types/catalogue'
 
 const props = defineProps<{
-  items: CatalogueItem[]
+  items: ApiItem[]
   query: string
   loading: boolean
   sortColumn: SortColumn
   sortDirection: SortDirection
 }>()
 
-defineEmits<{ sort: [column: SortColumn]; open: [item: CatalogueItem] }>()
+defineEmits<{ sort: [column: SortColumn]; open: [item: ApiItem] }>()
 
 const COLUMNS: { key: SortColumn; label: string; numeric: boolean }[] = [
   { key: 'name', label: 'Item', numeric: false },

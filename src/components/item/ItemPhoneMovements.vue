@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { SText } from '@/components/atoms'
-import { DELTA_COLOR, formatDelta, type Movement } from '@/types/item'
+import { DELTA_COLOR, formatDelta, movementKind } from '@/types/item'
+import type { ApiMovement } from '@/types/itemApi'
+import { formatMovementCause, formatMovementReason, formatShortDate } from '@/utils/format'
 
 /**
- * No date and no balance: at 390px the question is what happened. The head counts
- * the rows under it, so the label can never disagree with what is on screen.
+ * No balance and no note: at 390px the question is what happened, what caused it
+ * and when. The head counts the rows under it, so the label can never disagree
+ * with what is on screen.
  */
-defineProps<{ movements: Movement[] }>()
+defineProps<{ movements: ApiMovement[] }>()
 
 defineEmits<{ openAll: [] }>()
+
+/** `SH-014 · 12 Aug` — the cause when there is one, then the date. */
+const meta = (movement: ApiMovement) =>
+  [formatMovementCause(movement), formatShortDate(movement.occurred_at)]
+    .filter(Boolean)
+    .join(' · ')
 </script>
 
 <template>
@@ -24,9 +33,15 @@ defineEmits<{ openAll: [] }>()
       class="row"
       :class="{ 'row--last': index === movements.length - 1 }"
     >
-      <SText type="row-meta" color="fg" class="what">{{ movement.shortDescription }}</SText>
-      <SText type="money" :color="DELTA_COLOR[movement.kind]">
-        {{ formatDelta(movement.delta) }}
+      <span class="what">
+        <SText type="row-meta" color="fg">{{ formatMovementReason(movement) }}</SText>
+        <SText type="cell-meta" color="fg-2">{{ meta(movement) }}</SText>
+      </span>
+      <SText
+        type="money"
+        :color="DELTA_COLOR[movementKind(movement.reason, movement.quantity_delta)]"
+      >
+        {{ formatDelta(movement.quantity_delta) }}
       </SText>
     </div>
   </div>
@@ -77,6 +92,9 @@ defineEmits<{ openAll: [] }>()
 }
 
 .what {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
 }
 </style>

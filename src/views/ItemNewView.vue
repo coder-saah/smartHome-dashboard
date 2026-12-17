@@ -8,7 +8,7 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnline } from '@/composables/useOnline'
 import { ITEM_UNITS } from '@/data/itemOptions'
 import { NEW_ITEM_ID, blankItemRecord, type ItemDetail } from '@/types/item'
-import { toItemDerived, toItemGroups } from '@/utils/mapper/itemMapper'
+import { toItemDerived } from '@/utils/mapper/itemMapper'
 
 /**
  * `/items/new` — the item that does not exist yet.
@@ -32,7 +32,7 @@ const groupsQuery = useCatalogueGroups()
 /** Built once: the fields are diffed against it, so it must not move as he types. */
 const record = blankItemRecord()
 
-// The mapper's own figures, with one caption changed: `reorder at 0` is read off
+// The mapper's own figures, with one caption changed: `no reorder level` is read off
 // the record, which is not the level he is typing into the field beside it.
 const derived = toItemDerived(record, null, [])
 derived.stockOnHand = { ...derived.stockOnHand, source: 'no movements yet' }
@@ -41,7 +41,7 @@ const item = computed<ItemDetail>(() => ({
   id: NEW_ITEM_ID,
   draft: record.draft,
   derived,
-  groups: toItemGroups(groupsQuery.data.value ?? []),
+  groups: groupsQuery.data.value ?? [],
   units: ITEM_UNITS,
   savedAt: '',
 }))

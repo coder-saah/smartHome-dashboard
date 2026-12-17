@@ -62,7 +62,7 @@ const message = (error: unknown) =>
 async function onSave() {
   saveError.value = ''
 
-  const plan = toItemUpdate(draft)
+  const plan = toItemUpdate(draft, props.item.draft)
 
   if (state.value === 'overridden') {
     const intent = toOverrideIntent(overrideDraft.value)

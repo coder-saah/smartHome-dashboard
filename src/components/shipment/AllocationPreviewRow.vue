@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { SBadge, SCombobox, SInput, SText } from '@/components/atoms'
-import type { CatalogueGroupRef } from '@/types/catalogue'
+import type { ApiGroup } from '@/types/api'
 import { movePercent, toMinor, type PreviewRow } from '@/types/shipment'
 import { formatMargin, formatMarkup, formatMoney, formatShare } from '@/utils/format'
 
@@ -12,10 +12,12 @@ const props = defineProps<{
    * enough is a product decision, not a UI one, so it arrives as a number.
    */
   movedThreshold: number
-  groups: CatalogueGroupRef[]
+  groups: ApiGroup[]
   /** He is deciding the split himself, so `+ Shared` is his to type. */
   manual?: boolean
   readOnly?: boolean
+  /** The worked-out figures are for a split he has not saved: dashed, not solid. */
+  unsaved?: boolean
 }>()
 
 const emit = defineEmits<{ 'assign-group': [slug: string]; 'set-manual': [pesewas: number] }>()
@@ -66,7 +68,7 @@ const landedWasLine = computed(() => {
 
 const sellWasLine = computed(() => {
   if (props.row.previousSellPricePesewas === null) return null
-  const move = movePercent(props.row.sellPricePesewas ?? 0, props.row.previousSellPricePesewas)
+  const move = movePercent(props.row.sellPricePesewas, props.row.previousSellPricePesewas)
   return `was ${formatMoney(props.row.previousSellPricePesewas)} ${arrow(move)}`
 })
 
@@ -124,12 +126,12 @@ function assign(slug: string | number) {
         @update:model-value="manualText = $event"
       />
     </span>
-    <SText v-else type="money" color="fg-2" class="num">
+    <SText v-else type="money" color="fg-2" class="num" :class="{ pending: unsaved }">
       {{ formatMoney(row.sharedAddedPesewas) }}
     </SText>
 
     <span class="cell cell--stack">
-      <SText type="list-figure" :color="moved ? 'risk' : undefined">
+      <SText type="list-figure" :color="moved ? 'risk' : undefined" :class="{ pending: unsaved }">
         {{ formatMoney(row.landedUnitPesewas) }}
       </SText>
       <SText type="cell-meta" :color="moved ? 'risk' : undefined">{{ landedWasLine }}</SText>
@@ -161,7 +163,9 @@ function assign(slug: string | number) {
       </template>
 
       <template v-else>
-        <SText type="list-figure">{{ formatMoney(row.sellPricePesewas ?? 0) }}</SText>
+        <SText type="list-figure" :class="{ pending: unsaved }">
+          {{ formatMoney(row.sellPricePesewas) }}
+        </SText>
         <SText v-if="sellWasLine" type="cell-meta" :color="moved ? 'risk' : undefined">
           {{ sellWasLine }}
         </SText>
@@ -172,6 +176,7 @@ function assign(slug: string | number) {
       type="money"
       :color="row.marginPercent === null ? 'fg-2-soft' : 'fg-2'"
       class="num"
+      :class="{ pending: unsaved && row.marginPercent !== null }"
     >
       {{ row.marginPercent === null ? '—' : formatMargin(row.marginPercent) }}
     </SText>
@@ -243,6 +248,14 @@ function assign(slug: string | number) {
 
 .num {
   text-align: right;
+}
+
+/* Dashed means not-yet: a figure worked out for a split he has not saved. An
+   underline rather than a box, so the column does not shift when it settles. */
+.pending {
+  text-decoration: underline dashed var(--color-fg-3);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
 .prompt {

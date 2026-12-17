@@ -1,21 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { SBadge, SText } from '@/components/atoms'
-import { isLowStock, marginPercent, type CatalogueItem } from '@/types/catalogue'
-import { formatLead, formatMargin, formatMoney, splitOnMatch } from '@/utils/format'
+import type { ApiItem } from '@/types/api'
+import { formatDelta } from '@/types/item'
+import { formatLead, formatMarginBps, formatMoney, splitOnMatch } from '@/utils/format'
 
 const props = defineProps<{
-  item: CatalogueItem
+  item: ApiItem
   query: string
 }>()
 
 defineEmits<{ open: [] }>()
 
-const lowStock = computed(() => isLowStock(props.item))
-const margin = computed(() => marginPercent(props.item))
+/**
+ * Stock urgency is the server's `stock_status`. Below zero is not tinted: it is
+ * sold ahead of a shipment, and its badge says so quietly.
+ */
+const urgent = computed(
+  () => props.item.stock_status === 'low' || props.item.stock_status === 'out',
+)
 const nameParts = computed(() => splitOnMatch(props.item.name ?? 'Untitled item', props.query))
 /** A lead time of 21 days or more is itself a warning. */
-const longLead = computed(() => props.item.leadDays !== null && props.item.leadDays >= 21)
+const longLead = computed(
+  () => props.item.lead_time_days !== null && props.item.lead_time_days >= 21,
+)
 
 /** Says what is missing, in words, where the value should be. */
 const incompleteFlag = computed(() => {
@@ -27,14 +35,14 @@ const incompleteFlag = computed(() => {
 
 /** A dropped line is not missing a supplier — nothing is being reordered for it. */
 const missingSupplier = computed(
-  () => !props.item.hasSupplierLink && props.item.discontinuedAt === null,
+  () => props.item.supplier_url === null && props.item.discontinued_at === null,
 )
 </script>
 
 <template>
   <div
     class="row"
-    :class="{ 'row--low-stock': lowStock }"
+    :class="{ 'row--low-stock': urgent }"
     role="row"
     tabindex="0"
     @click="$emit('open')"
@@ -48,46 +56,53 @@ const missingSupplier = computed(
           <template v-else>{{ part.text }}</template>
         </template>
       </SText>
-      <SBadge v-if="lowStock" variant="low-stock" size="row">reorder</SBadge>
+      <SBadge v-if="item.stock_status === 'low'" variant="low-stock" size="row">reorder</SBadge>
+      <SBadge v-else-if="item.stock_status === 'out'" variant="source-to-order" size="row">
+        source to order
+      </SBadge>
+      <SBadge v-else-if="item.stock_status === 'negative'" variant="draft" size="row">
+        awaiting shipment · {{ formatDelta(item.stock_on_hand) }}
+      </SBadge>
       <SBadge v-if="incompleteFlag" variant="incomplete" size="row">{{ incompleteFlag }}</SBadge>
       <SBadge v-if="missingSupplier" variant="incomplete" size="row">no supplier link</SBadge>
-      <SBadge v-if="item.priceOverridden" variant="overridden" size="row">price overridden</SBadge>
+      <SBadge
+        v-if="item.selling_price_override_pesewas !== null"
+        variant="overridden"
+        size="row"
+      >
+        price overridden
+      </SBadge>
     </span>
 
     <SText v-if="item.group" type="cell-meta" role="cell">{{ item.group.name }}</SText>
     <SText v-else type="cell-meta" color="risk" role="cell">—</SText>
 
     <span class="cell cell--num" role="cell">
-      <SText v-if="lowStock" type="money" class="stock-low"
-        >{{ item.stock }}<SText type="money" color="micro" class="stock-denominator"
-          >&#32;/ {{ item.reorderLevel }}</SText
+      <SText v-if="item.stock_status === 'low'" type="money" class="stock-low"
+        >{{ item.stock_on_hand }}<SText type="money" color="micro" class="stock-denominator"
+          >&#32;/ {{ item.reorder_level }}</SText
         ></SText
       >
-      <SText v-else type="money" :color="item.stock === 0 ? 'fg-2-soft' : undefined">
-        {{ item.stock }}
+      <SText v-else type="money" :color="item.stock_on_hand === 0 ? 'fg-2-soft' : undefined">
+        {{ item.stock_on_hand }}
       </SText>
     </span>
 
     <SText type="money" color="fg-2" class="cell--num" role="cell">
-      {{ formatMoney(item.landedCostPesewas) }}
+      {{ formatMoney(item.landed_unit_cost_pesewas) }}
+    </SText>
+
+    <SText type="money" class="cell--num" role="cell">
+      {{ formatMoney(item.selling_price_pesewas) }}
     </SText>
 
     <SText
       type="money"
-      :color="item.sellPricePesewas === null ? 'risk' : undefined"
+      :color="item.margin_bps === null ? 'fg-2-soft' : 'fg-2'"
       class="cell--num"
       role="cell"
     >
-      {{ item.sellPricePesewas === null ? 'no markup' : formatMoney(item.sellPricePesewas) }}
-    </SText>
-
-    <SText
-      type="money"
-      :color="margin === null ? 'fg-2-soft' : 'fg-2'"
-      class="cell--num"
-      role="cell"
-    >
-      {{ margin === null ? '—' : formatMargin(margin) }}
+      {{ item.margin_bps === null ? '—' : formatMarginBps(item.margin_bps) }}
     </SText>
 
     <SText
@@ -96,7 +111,7 @@ const missingSupplier = computed(
       class="cell--num"
       role="cell"
     >
-      {{ item.leadDays === null ? '—' : formatLead(item.leadDays) }}
+      {{ item.lead_time_days === null ? '—' : formatLead(item.lead_time_days) }}
     </SText>
   </div>
 </template>

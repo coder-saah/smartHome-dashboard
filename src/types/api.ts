@@ -2,9 +2,9 @@
  * The wire contract, mirroring `openapi.json` exactly: snake_case keys, money as
  * integer pesewas (1 GHS = 100 pesewas), timestamps as ISO date-time strings.
  *
- * Nothing outside `@/api` and `@/utils/mapper` should import these — the rest of
- * the app speaks the view model in `@/types/catalogue`. Keeping the two apart
- * means a backend rename lands in one mapper rather than in every component.
+ * The one hand-written consumer-side copy of the contract. Screens bind to these
+ * shapes as they arrive — there is no rename layer — so a backend change lands
+ * here and the compiler points at every component it touches.
  */
 
 /** The group an item belongs to, embedded on the item row. */
@@ -28,6 +28,12 @@ export interface ApiGroup {
   updated_at: string
 }
 
+/**
+ * `negative` and `out` are facts about the count and hold for every item; `low`
+ * only for an item with a reorder level that is still reordered.
+ */
+export type ApiStockStatus = 'fine' | 'low' | 'out' | 'negative'
+
 /** `GET /items` */
 export interface ApiItem {
   id: number
@@ -41,7 +47,8 @@ export interface ApiItem {
   supplier_url: string | null
   supplier_contact: string | null
   lead_time_days: number | null
-  reorder_level: number
+  /** Null when no level is set: such an item is never low. */
+  reorder_level: number | null
   selling_price_override_pesewas: number | null
   notes: string | null
   image_url: string | null
@@ -49,8 +56,12 @@ export interface ApiItem {
   landed_unit_cost_pesewas: number
   /** Derived: the override if set, else landed cost grown by the group markup. */
   selling_price_pesewas: number
+  /** Derived: margin on the selling price, in basis points. Null with no price. */
+  margin_bps: number | null
   /** Derived: the sum of every stock movement. */
   stock_on_hand: number
+  /** Derived on the server — the one place low, out and below zero are decided. */
+  stock_status: ApiStockStatus
   /** Derived: name or group missing, or supplier_url missing while not discontinued. */
   needs_attention: boolean
   /** Set once the item will not be reordered. Still stocked, still priced, still sold. */
@@ -134,10 +145,32 @@ export interface ApiShipmentLine {
   landed_unit_cost_pesewas: number | null
 }
 
-/** `GET /shipments/{id}` and `GET /shipments/{id}/preview` — the whole document. */
+/** `GET /shipments/{id}` — the whole document. */
 export interface ApiShipmentDetail extends ApiShipment {
   cost_lines: ApiShipmentCostLine[]
   lines: ApiShipmentLine[]
+}
+
+/** A preview line also says what its item will sell at once this is received. */
+export interface ApiShipmentPreviewLine extends ApiShipmentLine {
+  /** The weighted average across lots plus markup, or the item's override. */
+  selling_price_pesewas: number
+}
+
+/**
+ * `POST /shipments/{id}/preview` body: a split he has not saved, laid over the
+ * saved one. Omitted, the preview is of what is saved. Nothing is written.
+ */
+export interface ApiShipmentPreviewRequest {
+  allocation_method?: ApiAllocationMethod
+  /** Lines left out keep their saved share. */
+  line_allocations?: { line_id: number; manual_allocation_pesewas: number }[]
+}
+
+/** `POST /shipments/{id}/preview`. `allocation_method` is the one previewed. */
+export interface ApiShipmentPreview extends ApiShipment {
+  cost_lines: ApiShipmentCostLine[]
+  lines: ApiShipmentPreviewLine[]
 }
 
 /** `POST /shipments`. */
@@ -147,11 +180,20 @@ export interface ApiShipmentCreate {
   eta_override?: string | null
   currency: ApiCurrency
   fx_rate_to_ghs?: number
-  allocation_method: ApiAllocationMethod
+  /** Defaults to `by_value`. */
+  allocation_method?: ApiAllocationMethod
   notes?: string
+  /** Shared costs recorded with the shipment; defaults to none. */
+  cost_lines?: { label: string; amount_pesewas: number }[]
+  /** Product lines recorded with the shipment, in order; defaults to none. */
+  lines?: ApiShipmentLineWrite[]
 }
 
-/** `PATCH /shipments/{id}`. `cost_lines` replaces the set wholesale. */
+/**
+ * `PATCH /shipments/{id}`. `cost_lines` and `lines` each replace their set
+ * wholesale; replaced lines come back with new ids. `line_allocations` cannot
+ * be sent with `lines` — the split rides on each line there instead.
+ */
 export interface ApiShipmentUpdate {
   supplier_name?: string
   ordered_at?: string
@@ -161,11 +203,14 @@ export interface ApiShipmentUpdate {
   allocation_method?: ApiAllocationMethod
   notes?: string
   cost_lines?: { label: string; amount_pesewas: number }[]
+  /** The manual split for the lines named; lines left out keep theirs. */
+  line_allocations?: { line_id: number; manual_allocation_pesewas: number }[]
+  lines?: ApiShipmentLineWrite[]
 }
 
 /**
- * One entry of the array `POST /shipments/{id}/lines` takes. A new line needs
- * the item, the count and the price.
+ * One entry of `lines` on `POST /shipments` or `PATCH /shipments/{id}`. A line
+ * needs the item, the count and the price.
  */
 export interface ApiShipmentLineWrite {
   item_id: number
@@ -173,12 +218,6 @@ export interface ApiShipmentLineWrite {
   unit_price_pesewas: number
   manual_allocation_pesewas?: number
 }
-
-/**
- * `PATCH .../lines/{lineId}` — "fields to change; omitted fields are left
- * untouched", so a caller changing one figure sends one figure.
- */
-export type ApiShipmentLineUpdate = Partial<ApiShipmentLineWrite>
 
 /**
  * `POST /items` — every field optional, so a name alone creates a stub item.
@@ -195,9 +234,10 @@ export interface ApiItemCreate {
   supplier_contact?: string
   /** At most 1000 on the wire. */
   lead_time_days?: number
-  reorder_level?: number
+  /** Left out or null: no level, so the item is never low. */
+  reorder_level?: number | null
   /** A fixed price that beats the group markup, in integer pesewas. */
-  selling_price_override_pesewas?: number
+  selling_price_override_pesewas?: number | null
   notes?: string
   image_url?: string
 }

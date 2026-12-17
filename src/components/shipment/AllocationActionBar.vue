@@ -4,7 +4,7 @@ import { formatCount, formatShortDate } from '@/utils/format'
 
 const props = defineProps<{
   unitCount: number
-  /** A received shipment has no exits to offer but the way out. */
+  /** A received shipment offers the way out, and undoing the receive. */
   readOnly?: boolean
   receivedAt?: string | null
   /** There is something unsaved to save. With nothing changed there is no offer. */
@@ -14,7 +14,14 @@ const props = defineProps<{
   saving?: boolean
 }>()
 
-defineEmits<{ back: []; draft: []; discard: []; receive: []; close: [] }>()
+defineEmits<{
+  back: []
+  draft: []
+  discard: []
+  receive: []
+  unreceive: []
+  close: []
+}>()
 </script>
 
 <template>
@@ -37,6 +44,10 @@ defineEmits<{ back: []; draft: []; discard: []; receive: []; close: [] }>()
 
     <div class="exits">
       <template v-if="readOnly">
+        <!-- Reversible, so the secondary door in risk ink rather than a red fill. -->
+        <SButton variant="secondary-risk" size="md" @click="$emit('unreceive')">
+          Undo receive
+        </SButton>
         <SButton variant="secondary" size="md" @click="$emit('close')">Close</SButton>
       </template>
 

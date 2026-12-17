@@ -432,3 +432,14 @@ that opened over another)
   twice — never for unsaved work, which goes stale against figures that move. To add another
   backing store (cookies, IndexedDB), write a `StorageDriver` and export an accessor beside
   `sessionValue`; nothing above that file changes.
+
+## Spec and contract workflow
+
+What a user can do in each module is written in `../smartHome-backend/specs/<module>/module.spec`, and the API contract is `../smartHome-backend/openapi.json`. Both repos are reconciled from the backend folder with `/reconcile <module>`; see `../smartHome-backend/CLAUDE.md`.
+
+When you change the dashboard in a session started here:
+
+- Read a spec only as it is now. Older revisions and backups are blocked by `.claude/hooks/guard-spec-history.mjs`.
+- Do not edit a spec. Ask the owner.
+- Bind screens to the wire shape as it arrives. Do not add a mapper, adapter or fallback to make a response fit; if the contract is wrong for a screen, say so and change it on the backend.
+- Display formatting (pesewas to GH₵, dates) stays in `src/utils/format.ts`.

@@ -24,6 +24,18 @@ const emit = defineEmits<{
 }>()
 
 const rowEl = ref<HTMLDivElement | null>(null)
+const removeEl = ref<HTMLButtonElement | null>(null)
+
+/**
+ * Reaching for the `×` is not reaching for the row. Pressing it focuses it
+ * before the click lands; if that focus opened the row for editing, the row
+ * would swap to its fields and take the button out of the DOM, so the click
+ * that was meant to remove it would never arrive.
+ */
+function onFocusIn(event: FocusEvent) {
+  if (event.target === removeEl.value) return
+  emit('edit')
+}
 
 const patch = (fields: Partial<SharedCost>) => emit('update:cost', { ...props.cost, ...fields })
 
@@ -39,7 +51,7 @@ function onFocusOut(event: FocusEvent) {
     ref="rowEl"
     class="row"
     :class="{ 'row--last': last }"
-    @focusin="$emit('edit')"
+    @focusin="onFocusIn"
     @focusout="onFocusOut"
   >
     <template v-if="editing || blank">
@@ -69,6 +81,7 @@ function onFocusOut(event: FocusEvent) {
       <SText type="money" class="num">{{ formatMoney(toMinor(cost.amount)) }}</SText>
       <!-- Immediate, no confirm: it can be retyped in the blank row below. -->
       <button
+        ref="removeEl"
         type="button"
         class="remove"
         :aria-label="`Remove ${cost.label}`"

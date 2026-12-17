@@ -6,6 +6,9 @@
  * here, at the last possible moment, so sums upstream stay in whole units.
  */
 
+import type { ApiMovement, ApiMovementReason } from '@/types/itemApi'
+import { formatShipmentRef } from '@/utils/mapper/shipmentMapper'
+
 const TWO_DP = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -79,6 +82,41 @@ export const formatMarkup = (bps: number) => TWO_DP.format(1 + bps / 10_000)
 export const formatLead = (days: number) => `${days} d`
 
 export const formatMargin = (percent: number) => `${percent}%`
+
+/** A margin served in basis points, as a whole percent: 3750 → `38%`. */
+export const formatMarginBps = (bps: number) => formatMargin(Math.round(bps / 100))
+
+/** `31` → `JB-031`. Jobs are numbered the shipments' way. */
+export const formatJobRef = (id: number) => `JB-${String(id).padStart(3, '0')}`
+
+/** A movement's `reason`, as a word. Also the adjust sheet's option labels. */
+export const MOVEMENT_REASON_LABEL: Record<ApiMovementReason, string> = {
+  shipment_in: 'Received',
+  job_out: 'Used on a job',
+  adjustment: 'Adjusted',
+  return: 'Returned',
+  damage: 'Damaged',
+  job_reversal: 'Job reversed',
+  miscount: 'Miscounted',
+}
+
+/** A negative `shipment_in` is the reversal an undone receive appends. */
+export const formatMovementReason = (movement: Pick<ApiMovement, 'reason' | 'quantity_delta'>) =>
+  movement.reason === 'shipment_in' && movement.quantity_delta < 0
+    ? 'Receive undone'
+    : MOVEMENT_REASON_LABEL[movement.reason]
+
+/** What caused a movement — the shipment or job `reference_id` points at — or null. */
+export function formatMovementCause(
+  movement: Pick<ApiMovement, 'reason' | 'reference_id'>,
+): string | null {
+  if (movement.reference_id === null) return null
+  if (movement.reason === 'shipment_in') return formatShipmentRef(movement.reference_id)
+  if (movement.reason === 'job_out' || movement.reason === 'job_reversal') {
+    return formatJobRef(movement.reference_id)
+  }
+  return null
+}
 
 /**
  * A dropped pin as it reads on screen — `5.7043, −0.1662`.

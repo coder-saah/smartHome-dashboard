@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { SButton, SInput, SText } from '@/components/atoms'
 import { useDialogKeys } from '@/composables/useDialogKeys'
 import { formatMoney } from '@/utils/format'
-import type { CatalogueItem } from '@/types/catalogue'
+import type { ApiItem } from '@/types/api'
 
 /**
  * The item picker, as a bottom sheet.
@@ -21,12 +21,12 @@ import type { CatalogueItem } from '@/types/catalogue'
 const props = defineProps<{
   roomName: string
   addedCount: number
-  results: CatalogueItem[]
+  results: ApiItem[]
   query: string
 }>()
 
 const emit = defineEmits<{
-  add: [item: CatalogueItem]
+  add: [item: ApiItem]
   'update:query': [value: string]
   close: []
 }>()
@@ -44,10 +44,10 @@ const label = computed(() =>
 )
 
 /** `switching · 12 held`, or the amber wait when there are none on the shelf. */
-function meta(item: CatalogueItem) {
+function meta(item: ApiItem) {
   const group = item.group?.name ?? 'ungrouped'
-  if (item.stock > 0) return { text: `${group} · ${item.stock} held`, short: false }
-  const lead = item.leadDays === null ? '' : ` · ${item.leadDays} d`
+  if (item.stock_on_hand > 0) return { text: `${group} · ${item.stock_on_hand} held`, short: false }
+  const lead = item.lead_time_days === null ? '' : ` · ${item.lead_time_days} d`
   return { text: `${group} · not held${lead}`, short: true }
 }
 </script>
@@ -90,9 +90,9 @@ function meta(item: CatalogueItem) {
             </SText>
           </span>
           <span class="right">
-            <SText type="count">{{ formatMoney(item.sellPricePesewas ?? 0) }}</SText>
+            <SText type="count">{{ formatMoney(item.selling_price_pesewas) }}</SText>
             <SText type="cell-meta" color="fg-2">
-              cost {{ formatMoney(item.landedCostPesewas) }}
+              cost {{ formatMoney(item.landed_unit_cost_pesewas) }}
             </SText>
           </span>
         </button>

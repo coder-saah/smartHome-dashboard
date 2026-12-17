@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { catalogueKeys, useCatalogueGroups, useCatalogueItems } from '@/api/hooks/catalogue'
-import { shipmentKeys, useShipmentPreview } from '@/api/hooks/shipments'
-import { receiveShipment, updateItem, updateShipment, updateShipmentLine } from '@/api/shipments'
+import {
+  shipmentKeys,
+  useReceiveShipment,
+  useShipmentPreview,
+  useUnreceiveShipment,
+} from '@/api/hooks/shipments'
+import { updateItem } from '@/api/item'
+import { updateShipment } from '@/api/shipments'
 import { SBanner } from '@/components/atoms'
 import AllocationActionBar from '@/components/shipment/AllocationActionBar.vue'
 import AllocationOverridePanel from '@/components/shipment/AllocationOverridePanel.vue'
@@ -9,13 +15,14 @@ import AllocationPreviewHeader from '@/components/shipment/AllocationPreviewHead
 import AllocationPreviewTable from '@/components/shipment/AllocationPreviewTable.vue'
 import AllocationReadout from '@/components/shipment/AllocationReadout.vue'
 import ReceiveDialog from '@/components/shipment/ReceiveDialog.vue'
+import UnreceiveDialog from '@/components/shipment/UnreceiveDialog.vue'
 import {
   MOVED_ENOUGH_THRESHOLD_PERCENT,
   PREVIEW_COPY,
 } from '@/data/shipmentCopy'
-import type { AllocationBasis } from '@/types/shipment'
+import type { ApiAllocationMethod, ApiShipmentPreviewRequest } from '@/types/api'
 import { allocationFacts, readoutChips, receiveConsequences } from '@/utils/allocationFacts'
-import { basisToApi, toPreviewRow, toShipmentMeta } from '@/utils/mapper/shipmentMapper'
+import { toPreviewRow, toShipmentMeta } from '@/utils/mapper/shipmentMapper'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -25,7 +32,24 @@ const props = defineProps<{ shipmentId: number }>()
 const router = useRouter()
 const queryClient = useQueryClient()
 
-const previewQuery = useShipmentPreview(() => props.shipmentId)
+/**
+ * The record, for what is *saved*: the preview asked about nothing. A what-if
+ * answers with the method it was asked about, so the header (state, ref, the
+ * saved basis) reads this one. Not `useShipment`: that entry is the builder's,
+ * fetched once and dropped when the builder leaves, so a screen reading it would
+ * be left holding a copy no save can reach — and would call a saved split
+ * unsaved. This one is already loaded, and a saved split refetches it.
+ */
+const savedQuery = useShipmentPreview(() => props.shipmentId)
+
+/**
+ * The unsaved split the preview is asked about; undefined is "what is saved".
+ * Set by the watch below rather than computed, because whether a hand-made
+ * split adds up is read from the rows, and the rows are the preview's answer.
+ */
+const previewRequest = ref<ApiShipmentPreviewRequest | undefined>(undefined)
+
+const previewQuery = useShipmentPreview(() => props.shipmentId, previewRequest)
 const itemsQuery = useCatalogueItems()
 const groupsQuery = useCatalogueGroups()
 
@@ -33,7 +57,7 @@ const groups = computed(() => groupsQuery.data.value ?? [])
 const items = computed(() => itemsQuery.data.value ?? [])
 
 const shipment = computed(() => {
-  const detail = previewQuery.data.value
+  const detail = savedQuery.data.value
   return detail
     ? toShipmentMeta(detail)
     : {
@@ -41,7 +65,7 @@ const shipment = computed(() => {
         ref: '',
         state: 'draft' as const,
         receivedAt: null,
-        basis: 'by-value' as AllocationBasis,
+        basis: 'by_value' as ApiAllocationMethod,
       }
 })
 const readOnly = computed(() => shipment.value.state === 'received')
@@ -76,23 +100,24 @@ const confirming = ref(false)
 
 /**
  * Everything on this screen that is his and not yet the record's: the basis he
- * chose, and the lines he has typed a figure into. Nothing here goes to the
- * server until he saves, so the table never re-costs itself under his caret.
+ * chose, and the lines he has typed a figure into. None of it is written until
+ * he saves; the preview is asked what it would do, and a typed figure is only
+ * asked about once he leaves the cell, so the table never re-costs under his caret.
  */
 const allocation = ref<{
-  basis: AllocationBasis
+  basis: ApiAllocationMethod
   sharedValue?: { rowId: number; value: number }[]
 }>({ basis: shipment.value.basis, sharedValue: undefined })
 
 // Until he has touched it, the basis is whatever the shipment says.
 watch(() => shipment.value.basis, (saved) => { allocation.value.basis = saved })
 
-function setBasis(next: AllocationBasis) {
+function setBasis(next: ApiAllocationMethod) {
   if (next === allocation.value.basis) return
   allocation.value.basis = next
 }
 
-const manual = computed(() => allocation.value.basis === 'override')
+const manual = computed(() => allocation.value.basis === 'manual')
 
 const assignedPesewas = computed(() =>
   rows.value.reduce((sum, row) => sum + (row.manualPesewas ?? 0), 0),
@@ -107,25 +132,52 @@ const balanced = computed(() => assignedPesewas.value === sharedTotal.value)
 /** A hand-made split has to come to the whole shared cost before it can be sent. */
 const saveBlocked = computed(() => manual.value && !balanced.value)
 
+/** The figures on screen are for a split that is not the record's yet. */
+const unsaved = computed(() => dirty.value && !readOnly.value)
+
 /**
- * TODO: the lines go one PATCH each — there is no batch endpoint yet, so a
- * failure partway leaves some of them saved. Collapses to a single call once
- * the server takes them together.
+ * Ask the server what the unsaved split does — the same rule receive uses, so
+ * the preview and the received figures cannot disagree. A hand-made split that
+ * does not add up is not asked about: the server would refuse it, and the last
+ * figures stay up while the override panel says what is missing.
  */
-const draftMutation = useMutation({
-  mutationFn: async () => {
-    await updateShipment(props.shipmentId, {
-      allocation_method: basisToApi(allocation.value.basis),
-    })
-    if (!manual.value) return
-    await Promise.all(
-      (allocation.value.sharedValue ?? []).map((entry) =>
-        updateShipmentLine(props.shipmentId, entry.rowId, {
-          manual_allocation_pesewas: entry.value,
-        }),
-      ),
-    )
+watch(
+  [unsaved, () => allocation.value.basis, () => allocation.value.sharedValue, saveBlocked],
+  () => {
+    if (!unsaved.value) {
+      previewRequest.value = undefined
+      return
+    }
+    if (saveBlocked.value) return
+    previewRequest.value = {
+      allocation_method: allocation.value.basis,
+      ...(manual.value && allocation.value.sharedValue
+        ? {
+            line_allocations: allocation.value.sharedValue.map((entry) => ({
+              line_id: entry.rowId,
+              manual_allocation_pesewas: entry.value,
+            })),
+          }
+        : {}),
+    }
   },
+  { deep: true, immediate: true },
+)
+
+/** The method and the hand-made split go up as one save that lands whole. */
+const draftMutation = useMutation({
+  mutationFn: () =>
+    updateShipment(props.shipmentId, {
+      allocation_method: allocation.value.basis,
+      ...(manual.value
+        ? {
+            line_allocations: (allocation.value.sharedValue ?? []).map((entry) => ({
+              line_id: entry.rowId,
+              manual_allocation_pesewas: entry.value,
+            })),
+          }
+        : {}),
+    }),
   onSuccess: async () => {
     await queryClient.invalidateQueries({ queryKey: shipmentKeys.all })
     // Saved is no longer his alone, so the draft goes back to being untouched.
@@ -203,7 +255,7 @@ const toList = () => router.push({ name: 'shipments' })
 /** Escape on the preview is `Back to lines` — the same exit, by keyboard. */
 function onKeydown(event: KeyboardEvent) {
   // The dialog above has its own Escape, and it answers first.
-  if (event.key !== 'Escape' || confirming.value) return
+  if (event.key !== 'Escape' || confirming.value || undoOpen.value) return
   if (readOnly.value) toList()
   else backToLines()
 }
@@ -211,21 +263,40 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
-/** The irreversible one. Stock and costs move here, on the server. */
-const receiveMutation = useMutation({
-  mutationFn: () => receiveShipment(props.shipmentId),
-  onSuccess: async () => {
-    await queryClient.invalidateQueries({ queryKey: shipmentKeys.all })
-    await queryClient.invalidateQueries({ queryKey: catalogueKeys.all })
-    toList()
-  },
-})
+/** Stock and costs move here, on the server; then he lands on the list. */
+const receiveMutation = useReceiveShipment()
 
 function receive() {
   confirming.value = false
-  receiveMutation.mutate()
+  receiveMutation.mutate(props.shipmentId, { onSuccess: toList })
 }
 
+const undoOpen = ref(false)
+
+/**
+ * Back to a draft. He stays here: the preview refetches as a draft, which is
+ * where he would go next anyway.
+ */
+const unreceiveMutation = useUnreceiveShipment()
+
+function unreceive() {
+  unreceiveMutation.mutate(props.shipmentId, {
+    onSuccess: () => {
+      undoOpen.value = false
+    },
+  })
+}
+
+function openUndo() {
+  unreceiveMutation.reset()
+  undoOpen.value = true
+}
+
+/** A refusal (409) is said in the dialog, where the press was. */
+const undoFailure = computed(() => {
+  const error = unreceiveMutation.error.value
+  return error instanceof Error ? error.message : ''
+})
 </script>
 
 <template>
@@ -239,6 +310,7 @@ function receive() {
         :shared-pesewas="sharedTotal"
         :product-pesewas="productTotal"
         :read-only="readOnly"
+        :unsaved="unsaved"
         @update:basis="setBasis"
       />
 
@@ -253,6 +325,7 @@ function receive() {
         :groups="groups"
         :manual="manual && !readOnly"
         :read-only="readOnly"
+        :unsaved="unsaved"
         @assign-group="assignGroup"
         @set-manual="setManual"
       />
@@ -278,6 +351,7 @@ function receive() {
         @draft="saveDraft"
         @discard="discardChanges"
         @receive="confirming = true"
+        @unreceive="openUndo"
         @close="toList"
       />
     </div>
@@ -289,26 +363,29 @@ function receive() {
       @receive="receive"
       @dismiss="confirming = false"
     />
+
+    <UnreceiveDialog
+      v-if="undoOpen"
+      :shipment-ref="shipment.ref"
+      :undoing="unreceiveMutation.isPending.value"
+      :write-error="undoFailure"
+      @unreceive="unreceive"
+      @dismiss="undoOpen = false"
+    />
   </main>
 </template>
 
 <style scoped>
 .page {
   min-height: 100vh;
-  padding: 48px;
-  background: var(--color-chrome);
+  background: var(--color-bg);
 }
 
 .frame {
   width: 100%;
-  max-width: 1440px;
+  min-height: 100vh;
   min-width: 1100px;
-  margin: 0 auto;
   background: var(--color-bg);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  /* Heavier than a resting card: this opened over the lines. */
-  box-shadow: var(--shadow-elev-2);
   overflow: visible;
   line-height: normal;
 }
@@ -317,11 +394,5 @@ function receive() {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
   border-bottom: 1px solid var(--color-line);
-}
-
-@media (max-width: 1200px) {
-  .page {
-    padding: 24px;
-  }
 }
 </style>
