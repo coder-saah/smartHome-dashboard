@@ -23,6 +23,7 @@ import {
 import type { ApiAllocationMethod, ApiShipmentPreviewRequest } from '@/types/api'
 import { allocationFacts, readoutChips, receiveConsequences } from '@/utils/allocationFacts'
 import { toPreviewRow, toShipmentMeta } from '@/utils/mapper/shipmentMapper'
+import { downloadCsv, shipmentCostSheet, toCsv } from '@/utils/shipmentExport'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -247,6 +248,18 @@ function assignGroup(rowId: number, slug: string) {
   assignGroupMutation.mutate({ itemId: row.itemId, groupId: group.id })
 }
 
+/**
+ * The figures on screen as a sheet: an unsaved split he is trying is what he
+ * gets, since that is what he is looking at.
+ */
+function downloadSheet() {
+  const preview = previewQuery.data.value
+  if (!preview) return
+  const name = (itemId: number) =>
+    items.value.find((candidate) => candidate.id === itemId)?.name ?? `Item ${itemId}`
+  downloadCsv(`${shipment.value.ref || 'shipment'} costs.csv`, toCsv(shipmentCostSheet(preview, name)))
+}
+
 const backToLines = () =>
   router.push({ name: 'shipment-builder', params: { id: props.shipmentId } })
 
@@ -353,6 +366,7 @@ const undoFailure = computed(() => {
         @receive="confirming = true"
         @unreceive="openUndo"
         @close="toList"
+        @download="downloadSheet"
       />
     </div>
 
