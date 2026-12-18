@@ -2,14 +2,15 @@
 import type { ApiError } from '@/types/api'
 
 /**
- * The spec's `servers[0]`. Overridden per environment with `VITE_API_BASE_URL`.
+ * `/api` on our own origin, in every build: the Vite proxy in dev
+ * (`vite.config.ts`), the rewrite in `vercel.json` when deployed. Both forward
+ * to the API with the prefix stripped. Overridden with `VITE_API_BASE_URL`.
  *
- * In dev it is the Vite proxy instead — `/api`, forwarded to the same host (see
- * `vite.config.ts`). That is not a preference: the API's CORS answers
- * `GET,HEAD,POST`, so a `PATCH` or `DELETE` straight from the browser dies at
- * the preflight. Going through our own origin means there is no preflight.
+ * That is not a preference: the API's CORS answers `GET,HEAD,POST`, so a
+ * `PATCH` or `DELETE` straight from the browser dies at the preflight. Going
+ * through our own origin means there is no preflight.
  */
-const DEFAULT_BASE_URL = import.meta.env.DEV ? '/api' : 'http://localhost:4000'
+const DEFAULT_BASE_URL = '/api'
 
 const configuredBase = import.meta.env.VITE_API_BASE_URL as string | undefined
 
