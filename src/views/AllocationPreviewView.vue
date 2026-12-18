@@ -248,16 +248,13 @@ function assignGroup(rowId: number, slug: string) {
   assignGroupMutation.mutate({ itemId: row.itemId, groupId: group.id })
 }
 
-/**
- * The figures on screen as a sheet: an unsaved split he is trying is what he
- * gets, since that is what he is looking at.
- */
+// An unbalanced manual split is never previewed, so the preview data would be stale.
 function downloadSheet() {
   const preview = previewQuery.data.value
-  if (!preview) return
-  const name = (itemId: number) =>
-    items.value.find((candidate) => candidate.id === itemId)?.name ?? `Item ${itemId}`
-  downloadCsv(`${shipment.value.ref || 'shipment'} costs.csv`, toCsv(shipmentCostSheet(preview, name)))
+  if (!preview || saveBlocked.value) return
+  const itemOf = (itemId: number) => items.value.find((candidate) => candidate.id === itemId)
+  const ref = shipment.value.ref || 'shipment'
+  downloadCsv(`${ref} costs.csv`, toCsv(shipmentCostSheet([{ ref, preview }], itemOf)))
 }
 
 const backToLines = () =>
