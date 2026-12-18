@@ -425,6 +425,20 @@ export function useShipmentBuilder(
     ensureBlankCost()
   }
 
+  /**
+   * A finished row he reopened and emptied is a removal, not a second blank
+   * row: once he is out of it, it goes, and the blank row below stays the only
+   * one. Watching which row is open rather than the row's own leave catches
+   * focus jumping straight from the emptied row into another one.
+   */
+  watch(editingCostId, (openId) => {
+    const last = costs.value[costs.value.length - 1]
+    const kept = costs.value.filter(
+      (cost) => cost === last || cost.id === openId || !isBlankCost(cost),
+    )
+    if (kept.length !== costs.value.length) costs.value = kept
+  })
+
   return {
     meta,
     lines,
