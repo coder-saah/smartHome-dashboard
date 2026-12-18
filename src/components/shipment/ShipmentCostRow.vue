@@ -38,16 +38,23 @@ const amountInput = ref<InstanceType<typeof SInput> | null>(null)
  */
 function onFocusIn(event: FocusEvent) {
   if (event.target === removeEl.value) return
-  // Reaching for a finished row's name or figure opens it; once its fields
-  // render, the caret goes to the one he reached for.
-  const target =
-    event.target === labelOpenEl.value
-      ? labelInput
-      : event.target === amountOpenEl.value
-        ? amountInput
-        : null
+  if (event.target === labelOpenEl.value) return openAt('label')
+  if (event.target === amountOpenEl.value) return openAt('amount')
   emit('edit')
-  if (target) nextTick(() => target.value?.focus())
+}
+
+/**
+ * Reaching for a finished row's name or figure opens it; once its fields
+ * render, the caret goes to the one he reached for. Focus is the keyboard's
+ * way in. The click is the mouse's: Safari, and Firefox on macOS, do not focus
+ * a button that is clicked, so for them the click is the only signal there is.
+ * Where the click does focus the button, the row has already swapped to its
+ * fields before the click would land, and opening twice is harmless.
+ */
+function openAt(field: 'label' | 'amount') {
+  emit('edit')
+  const input = field === 'label' ? labelInput : amountInput
+  void nextTick(() => input.value?.focus())
 }
 
 const patch = (fields: Partial<SharedCost>) => emit('update:cost', { ...props.cost, ...fields })
@@ -114,6 +121,7 @@ function onFocusOut(event: FocusEvent) {
         type="button"
         class="open"
         :aria-label="`Edit ${cost.label}`"
+        @click="openAt('label')"
       >
         <SText type="cell">{{ cost.label }}</SText>
       </button>
@@ -122,6 +130,7 @@ function onFocusOut(event: FocusEvent) {
         type="button"
         class="open num"
         :aria-label="`Edit amount of ${cost.label}`"
+        @click="openAt('amount')"
       >
         <SText type="money">{{ formatMoney(toMinor(cost.amount)) }}</SText>
       </button>
