@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { SBadge, SText } from '@/components/atoms';
+import { SBadge, SCheckbox, SText } from '@/components/atoms';
 import type { ApiAllocationMethod } from '@/types/api';
 import type { ShipmentListRow } from '@/types/shipment';
 import { formatMoney, formatShortDate } from '@/utils/format';
 import { computed } from 'vue';
 
-const props = defineProps<{ row: ShipmentListRow }>()
+const props = defineProps<{ row: ShipmentListRow; selected?: boolean }>()
 
-defineEmits<{ open: [] }>()
+defineEmits<{ open: []; 'update:selected': [value: boolean] }>()
 
 const draft = computed(() => props.row.state === 'draft')
 
@@ -40,6 +40,13 @@ const stateLabel = computed(() => {
     @keydown.enter.prevent="$emit('open')"
     @keydown.space.prevent="$emit('open')"
   >
+    <span class="cell" role="cell" @click.stop @keydown.stop>
+      <SCheckbox
+        :model-value="selected"
+        :aria-label="`Pick ${row.ref}`"
+        @update:model-value="$emit('update:selected', $event)"
+      />
+    </span>
     <SText type="ref" role="cell">{{ row.ref }}</SText>
     <SText type="cell" role="cell">{{ row.supplier }}</SText>
     <!-- A dash for a shipment he has not said when he ordered. -->
@@ -57,7 +64,7 @@ const stateLabel = computed(() => {
 <style scoped>
 .row {
   display: grid;
-  grid-template-columns: 0.8fr 1.6fr 0.8fr 1fr 1fr 1.2fr;
+  grid-template-columns: 20px 0.8fr 1.6fr 0.8fr 1fr 1fr 1.2fr;
   gap: 14px;
   padding: 14px 20px;
   border-bottom: 1px solid var(--color-divider);

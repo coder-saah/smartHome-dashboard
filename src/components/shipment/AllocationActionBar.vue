@@ -21,6 +21,7 @@ defineEmits<{
   receive: []
   unreceive: []
   close: []
+  download: []
 }>()
 </script>
 
@@ -43,6 +44,18 @@ defineEmits<{
     </span>
 
     <div class="exits">
+      <!-- The costing as he used to keep it by hand, for a draft or a received
+           shipment alike. Changes nothing, so it sits quietly before the exits. -->
+      <SButton
+        variant="ghost"
+        size="md"
+        :disabled="saveBlocked"
+        :title="saveBlocked ? 'The split has to add up before there are figures to download.' : undefined"
+        @click="$emit('download')"
+      >
+        Download CSV
+      </SButton>
+
       <template v-if="readOnly">
         <!-- Reversible, so the secondary door in risk ink rather than a red fill. -->
         <SButton variant="secondary-risk" size="md" @click="$emit('unreceive')">

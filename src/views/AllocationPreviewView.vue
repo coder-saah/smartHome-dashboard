@@ -23,6 +23,7 @@ import {
 import type { ApiAllocationMethod, ApiShipmentPreviewRequest } from '@/types/api'
 import { allocationFacts, readoutChips, receiveConsequences } from '@/utils/allocationFacts'
 import { toPreviewRow, toShipmentMeta } from '@/utils/mapper/shipmentMapper'
+import { downloadCsv, shipmentCostSheet, toCsv } from '@/utils/shipmentExport'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -247,6 +248,15 @@ function assignGroup(rowId: number, slug: string) {
   assignGroupMutation.mutate({ itemId: row.itemId, groupId: group.id })
 }
 
+// An unbalanced manual split is never previewed, so the preview data would be stale.
+function downloadSheet() {
+  const preview = previewQuery.data.value
+  if (!preview || saveBlocked.value) return
+  const itemOf = (itemId: number) => items.value.find((candidate) => candidate.id === itemId)
+  const ref = shipment.value.ref || 'shipment'
+  downloadCsv(`${ref} costs.csv`, toCsv(shipmentCostSheet([{ ref, preview }], itemOf)))
+}
+
 const backToLines = () =>
   router.push({ name: 'shipment-builder', params: { id: props.shipmentId } })
 
@@ -353,6 +363,7 @@ const undoFailure = computed(() => {
         @receive="confirming = true"
         @unreceive="openUndo"
         @close="toList"
+        @download="downloadSheet"
       />
     </div>
 
