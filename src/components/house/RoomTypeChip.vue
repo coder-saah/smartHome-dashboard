@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { SBadge } from '@/components/atoms'
 import { UNTYPED_ROOM } from '@/data/houseVisitCopy'
-import { roomTypeState, spaceLabel, type VisitRoom } from '@/types/houseVisit'
+import { roomTypeState, spaceLabel, type RoomLike } from '@/types/houseVisit'
 
 /**
  * A room's type, and the one tap that settles it.
@@ -27,7 +27,7 @@ import { roomTypeState, spaceLabel, type VisitRoom } from '@/types/houseVisit'
  * control, and dressing a button up as a badge to borrow three border colours
  * would hide that.
  */
-const props = withDefaults(defineProps<{ room: VisitRoom; size?: 'card' | 'row' }>(), {
+const props = withDefaults(defineProps<{ room: RoomLike; size?: 'card' | 'row' }>(), {
   size: 'card',
 })
 
@@ -42,7 +42,7 @@ const VARIANT = {
 } as const
 
 /** `living_room` is two words to everyone but the database. */
-const word = computed(() => (props.room.type === null ? null : spaceLabel(props.room.type)))
+const word = computed(() => (props.room.space_slug === null ? null : spaceLabel(props.room.space_slug)))
 
 /** The `?` is part of what a guess says, so it is drawn with the word. */
 const label = computed(() => {

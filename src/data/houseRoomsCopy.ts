@@ -29,9 +29,16 @@ export const ROOMS_COLUMN_TYPE = 'Type'
 /** The right half of the footer line. The left half is the counts. */
 export const ROOMS_FOOTER_LEGEND = 'in walk order · solid = he set it · dashed ? = guessed'
 
-/** `6 rooms · 1 guessed · 0 type?` */
-export const roomsFooterCounts = (rooms: number, guessed: number, untyped: number) =>
-  `${rooms} ${rooms === 1 ? 'room' : 'rooms'} · ${guessed} guessed · ${untyped} type?`
+/** `3 bedrooms, 1 living room, 1 kitchen` — the house's composition as served. */
+export const compositionPhrase = (counts: readonly { space_slug: string; count: number }[]) =>
+  counts.length === 0
+    ? 'no rooms yet'
+    : counts
+        .map(({ space_slug, count }) => {
+          const word = space_slug.replace(/_/g, ' ')
+          return `${count} ${count === 1 ? word : `${word}s`}`
+        })
+        .join(', ')
 
 // --- the laptop's right column ----------------------------------------------
 

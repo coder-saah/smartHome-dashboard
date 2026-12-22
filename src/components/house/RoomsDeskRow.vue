@@ -69,13 +69,13 @@ function commit() {
       />
       <!-- The blank said where it is, rather than only in the chips: a room with
            no type is findable by scanning the names column. -->
-      <SBadge v-if="room.type === null" variant="incomplete" size="inline">
+      <SBadge v-if="room.space_slug === null" variant="incomplete" size="inline">
         {{ UNTYPED_ROOM }}
       </SBadge>
     </div>
 
     <RoomTypeChoice
-      :model-value="room.type"
+      :model-value="room.space_slug"
       :guessed="room.guessed"
       size="grid"
       :aria-label="`Type for ${room.name}`"

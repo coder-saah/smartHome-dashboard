@@ -3,7 +3,7 @@ import { RouterLink } from 'vue-router'
 import { SText } from '@/components/atoms'
 import RoomTypeChip from '@/components/house/RoomTypeChip.vue'
 import { EDIT_ROOMS, ROOMS_CAPTION } from '@/data/houseVisitCopy'
-import type { VisitRoom } from '@/types/houseVisit'
+import type { ApiRoom } from '@/types/api'
 
 /**
  * The rooms, beside the notes rather than behind a tab — so that at the desk
@@ -20,7 +20,7 @@ import type { VisitRoom } from '@/types/houseVisit'
 const props = defineProps<{
   customerId: number
   houseId: number
-  rooms: VisitRoom[]
+  rooms: ApiRoom[]
   /** Nothing read yet. A revalidation never empties the list already up. */
   loading?: boolean
   /** The read came back other than 2xx. Said in the card, not as a page banner. */

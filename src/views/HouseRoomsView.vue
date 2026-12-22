@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useCustomer } from '@/api/hooks/customers'
-import { useHouse, useHouseRooms, useInstalledGroups } from '@/api/hooks/houses'
+import {
+  useHouse,
+  useHouseComposition,
+  useHouseRooms,
+  useInstalledGroups,
+} from '@/api/hooks/houses'
 import AppLayout from '@/components/app/AppLayout.vue'
 import HouseDeskHead from '@/components/house/HouseDeskHead.vue'
 import HouseTabBar from '@/components/house/HouseTabBar.vue'
@@ -10,7 +15,7 @@ import RoomsDesk from '@/components/house/RoomsDesk.vue'
 import RoomsPhone from '@/components/house/RoomsPhone.vue'
 import { heldRoomsStatus, savedRoomsStatus } from '@/data/houseRoomsCopy'
 import { useHouseRoomsEditor } from '@/composables/useHouseRoomsEditor'
-import { installedUnits } from '@/utils/mapper/installedMapper'
+import { installedUnits } from '@/types/installed'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnline } from '@/composables/useOnline'
 import { useRoomEntry } from '@/composables/useRoomEntry'
@@ -46,6 +51,7 @@ const customerQuery = useCustomer(() => props.customerId)
 const houseQuery = useHouse(() => props.houseId)
 const roomsQuery = useHouseRooms(() => props.houseId)
 const installedQuery = useInstalledGroups(() => props.houseId)
+const compositionQuery = useHouseComposition(() => props.houseId)
 
 const customerName = computed(() => customerQuery.data.value?.name ?? 'This customer')
 
@@ -100,10 +106,17 @@ const failedRooms = computed(
  * are about the rooms, because that is what this tab holds; neither is about
  * progress, because nothing here waits on the network.
  */
+/** Queued on the device until they reach the record — said in risk ink. */
 const status = computed<HeaderStatus>(() =>
-  online.value
-    ? { label: savedRoomsStatus(rooms.counts.value.rooms), tone: 'action', dot: true }
-    : { label: heldRoomsStatus(rooms.counts.value.rooms), tone: 'risk', dot: true },
+  rooms.heldCount.value > 0 || !online.value
+    ? { label: heldRoomsStatus(rooms.heldCount.value || rooms.roomCount.value), tone: 'risk', dot: true }
+    : { label: savedRoomsStatus(rooms.roomCount.value), tone: 'action', dot: true },
+)
+
+// The composition is the record's; it moves when a room lands or changes.
+watch(
+  () => roomsQuery.data.value,
+  () => compositionQuery.refetch(),
 )
 
 /** Return, or `Add`, or the `+` at the desk. All three are this. */
@@ -133,7 +146,7 @@ function addCommon(common: CommonRoomName) {
       <HouseTabBar
         :customer-id="customerId"
         :house-id="houseId"
-        :room-count="rooms.counts.value.rooms"
+        :room-count="rooms.roomCount.value"
         :installed-count="installedCount"
         size="phone"
       />
@@ -172,7 +185,7 @@ function addCommon(common: CommonRoomName) {
         :customer-id="customerId"
         :house-id="houseId"
         :customer-name="customerName"
-        :room-count="rooms.counts.value.rooms"
+        :room-count="rooms.roomCount.value"
         :installed-count="installedCount"
       />
 
@@ -180,7 +193,7 @@ function addCommon(common: CommonRoomName) {
         :customer-id="customerId"
         :house-id="houseId"
         :rooms="rooms.rooms.value"
-        :counts="rooms.counts.value"
+        :composition="compositionQuery.data.value ?? []"
         :common-names="rooms.commonNames.value"
         :installed-count="installedCount"
         :wiring="wiring"

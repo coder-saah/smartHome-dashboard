@@ -1,9 +1,8 @@
 /**
  * Module 5, block B — the house's **Rooms** tab.
  *
- * A room is the same four facts here as it is on Visit notes (`VisitRoom`: an
- * id, his word for it, a type, and whether the type is the system's guess or
- * his). What block B adds is everything *around* one: the name being typed, the
+ * A room is an id, his word for it, a type, and whether the type is this
+ * device's guess or his. What block B adds is everything *around* one: the name being typed, the
  * guess made for that text, the common names not used yet, and the one removal
  * that can still be taken back.
  *
@@ -11,15 +10,24 @@
  * already records. `POST /houses/{id}/rooms` requires `space_slug`, so a room
  * added as `type?` cannot be created, and nothing on `ApiRoom` says a type was
  * inferred. Those are the two states this whole tab is built around, so the
- * rooms here are held locally (see `@/stores/houseRooms`) rather than written
- * through a shape that cannot carry them.
+ * rooms here are held on the device (see `useHouseRoomsEditor`) until they can
+ * be sent.
  */
 
 import type { ApiSpaceSlug } from '@/types/api'
-import { ROOM_TYPES, type VisitRoom } from '@/types/houseVisit'
+import { ROOM_TYPES } from '@/types/houseVisit'
 
-/** A room, as both devices list it. Block B's rooms are block A's rooms. */
-export type Room = VisitRoom
+/**
+ * A room on block B: a served room, or one held on this device (negative id)
+ * until it can be sent. `guessed` is this device's own note that it guessed the
+ * slug; the wire has no column for it.
+ */
+export interface Room {
+  id: number
+  name: string
+  space_slug: ApiSpaceSlug | null
+  guessed: boolean
+}
 
 /**
  * One of the eight names on the quick row — a name *and* the type that comes
@@ -135,7 +143,7 @@ export function guessRoomType(text: string): ApiSpaceSlug | null {
  * moves to the next and wraps. Shared with block A's card, which is the same
  * chip doing the same thing.
  */
-export { nextRoomType } from '@/types/houseVisit'
+export { nextRoomSlug } from '@/types/houseVisit'
 
 /** The six, as the chips offer them. Re-exported so block B imports one module. */
 export { ROOM_TYPES }
@@ -151,15 +159,3 @@ export interface RemovedRoom {
   at: number
 }
 
-/** The three figures under the laptop's list. Facts about the list it is under. */
-export interface RoomCounts {
-  rooms: number
-  guessed: number
-  untyped: number
-}
-
-export const roomCounts = (rooms: readonly Room[]): RoomCounts => ({
-  rooms: rooms.length,
-  guessed: rooms.filter((room) => room.type !== null && room.guessed).length,
-  untyped: rooms.filter((room) => room.type === null).length,
-})

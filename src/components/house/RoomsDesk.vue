@@ -14,9 +14,10 @@ import {
   ROOMS_COLUMN_NAME,
   ROOMS_COLUMN_TYPE,
   ROOMS_FOOTER_LEGEND,
-  roomsFooterCounts,
+  compositionPhrase,
 } from '@/data/houseRoomsCopy'
-import type { CommonRoomName, Room, RoomCounts } from '@/types/houseRooms'
+import type { ApiSpaceSlug as Slug } from '@/types/api'
+import type { CommonRoomName, Room } from '@/types/houseRooms'
 import type { ApiSpaceSlug } from '@/types/api'
 
 /**
@@ -33,7 +34,8 @@ const props = defineProps<{
   customerId: number
   houseId: number
   rooms: readonly Room[]
-  counts: RoomCounts
+  /** `GET /houses/{id}/composition`, as served. */
+  composition: readonly { space_slug: Slug; count: number }[]
   commonNames: readonly CommonRoomName[]
   installedCount: number | null
   /** `wiring_notes` and `internet_notes`, straight off the house. */
@@ -138,7 +140,7 @@ function addCommon(common: CommonRoomName) {
 
       <div class="footer">
         <SText type="cell-meta" color="fg-2-soft">
-          {{ roomsFooterCounts(counts.rooms, counts.guessed, counts.untyped) }}
+          {{ compositionPhrase(composition) }}
         </SText>
         <SText type="cell-meta" color="fg-2-soft">{{ ROOMS_FOOTER_LEGEND }}</SText>
       </div>
