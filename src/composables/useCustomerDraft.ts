@@ -1,11 +1,23 @@
 import { reactive, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { createCustomer } from '@/api/customers'
-import {
-  blankCustomerDraft,
-  type CustomerRecord,
-  type DuplicateMatch,
-} from '@/types/customers'
-import { findDuplicateIn } from '@/utils/mapper/customerMapper'
+import type { ApiCustomer } from '@/types/api'
+import { blankCustomerDraft, phoneDigits, type DuplicateMatch } from '@/types/customers'
+
+/** A shorter prefix would accuse half the list. */
+const MIN_DUPLICATE_DIGITS = 6
+
+/** Digits against digits, both numbers of each person, over the list already in hand. */
+function findDuplicateIn(records: readonly ApiCustomer[], phone: string): DuplicateMatch | null {
+  const digits = phoneDigits(phone)
+  if (digits.length < MIN_DUPLICATE_DIGITS) return null
+
+  const hit = records.find((record) =>
+    [record.phone, record.alt_phone].some(
+      (candidate) => candidate !== null && phoneDigits(candidate).startsWith(digits),
+    ),
+  )
+  return hit ? { id: hit.id, name: hit.name, phone: hit.phone ?? '' } : null
+}
 
 /**
  * The new-customer draft, shared by D3's phone screen and the laptop's dialog.
@@ -20,7 +32,7 @@ import { findDuplicateIn } from '@/utils/mapper/customerMapper'
  * something to repeat between two digits of the same number.
  */
 export function useCustomerDraft(
-  existing: MaybeRefOrGetter<readonly CustomerRecord[]>,
+  existing: MaybeRefOrGetter<readonly ApiCustomer[]>,
   initialName = '',
 ) {
   const draft = reactive(blankCustomerDraft(initialName))
@@ -50,9 +62,7 @@ export function useCustomerDraft(
   }
 
   function reset(name = '') {
-    draft.name = name
-    draft.phone = ''
-    draft.asked = ''
+    Object.assign(draft, blankCustomerDraft(name))
     duplicate.value = null
   }
 

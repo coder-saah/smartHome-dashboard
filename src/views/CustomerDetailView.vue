@@ -2,228 +2,134 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
-import { addContactLog, updateCustomer } from '@/api/customers'
+import { anonymiseCustomer, archiveCustomer, updateCustomer } from '@/api/customers'
 import {
   customerKeys,
   useContactLogs,
   useCustomer,
   useCustomerHouses,
-  useDormancyRule,
-  useRemovalFigures,
 } from '@/api/hooks/customers'
-import { anonymousLabelFor } from '@/api/customerRemoval'
 import { SBanner, STextarea } from '@/components/atoms'
 import AppLayout from '@/components/app/AppLayout.vue'
 import CustomerAnonymiseDialog from '@/components/customers/CustomerAnonymiseDialog.vue'
+import CustomerArchiveDialog from '@/components/customers/CustomerArchiveDialog.vue'
 import CustomerContactDialog from '@/components/customers/CustomerContactDialog.vue'
 import CustomerContactHistory from '@/components/customers/CustomerContactHistory.vue'
-import CustomerDeleteDialog from '@/components/customers/CustomerDeleteDialog.vue'
 import CustomerDetailIdentity from '@/components/customers/CustomerDetailIdentity.vue'
 import CustomerDetailSkeleton from '@/components/customers/CustomerDetailSkeleton.vue'
 import CustomerEditDialog from '@/components/customers/CustomerEditDialog.vue'
 import CustomerHouseList from '@/components/customers/CustomerHouseList.vue'
 import CustomerRemovalBand from '@/components/customers/CustomerRemovalBand.vue'
-import { HEADING_ID, type ContactHistoryEntry } from '@/types/customerDetail'
+import { useContactLog } from '@/composables/useContactLog'
+import { HEADING_ID, type StatusChange } from '@/types/customerDetail'
 import {
   blankContactLogDraft,
   editDraftFrom,
+  lastContactPhrase,
   type CustomerEditDraft,
   type LoggedContact,
+  type TapKind,
 } from '@/types/customers'
 import { useSaveReporter } from '@/composables/useSaveState'
-import { formatShortDate } from '@/utils/format'
-import { lastContactPhrase, toCustomerRow } from '@/utils/mapper/customerMapper'
+import { formatClock, formatShortDate } from '@/utils/format'
 
 /**
  * Module 5, block F — the customer detail screen.
  *
- * Mostly a reading screen: who she is, what was said and when, what is in her
- * house as counts, and at the bottom two exits that must never be confused with
- * each other. The only thing he writes on the page itself is a contact; her
- * details, her notes among them, are corrected in the edit dialog.
- *
- * Everything on it is read from the API, the two exits' cost included: her
- * quotes and her jobs are counted by `useRemovalFigures`. The one value with no
- * endpoint behind it is the name anonymising leaves her under, which only the
- * act can mint — see `anonymousLabelFor`.
+ * Who she is, what was said and when, her houses, and at the bottom the two ways
+ * to take her off the system: anonymise and archive. There is no hard delete (invariant 3).
  */
 const props = defineProps<{ customerId: number }>()
 
 const router = useRouter()
 const queryClient = useQueryClient()
 
-// Four calls, four fates. Losing the rule costs the stage phrase its date;
-// losing the history costs the history; losing the houses costs the houses. None
-// of them holds up the rest of the screen, and in particular none of them holds
-// up the two exits.
 const customerQuery = useCustomer(() => props.customerId)
 const historyQuery = useContactLogs(() => props.customerId)
 const housesQuery = useCustomerHouses(() => props.customerId)
-const dormancyQuery = useDormancyRule()
-const removalQuery = useRemovalFigures(() => props.customerId)
-
-/**
- * What the two exits would cost. Null until it has answered, and the band and
- * both dialogs stay off the screen while it is: an exit that cannot say what it
- * destroys must not be offered.
- */
-const removalFigures = computed(() => removalQuery.data.value ?? null)
 
 const record = computed(() => customerQuery.data.value ?? null)
-const rule = computed(() => dormancyQuery.data.value ?? null)
 
 /** `isPending` is "nothing cached yet", so a revalidation never re-skeletons. */
 const loading = computed(() => customerQuery.isPending.value || record.value === null)
 
-/** The app bar is where save state is said; these two writes are what says it. */
 const save = useSaveReporter()
 
-// --- what she has been put through ----------------------------------------
+// --- anonymised ------------------------------------------------------------
 
-/**
- * Anonymised in this session. The record's own `anonymisedAt` is the truth for
- * one that arrived that way; this is the screen catching up with an act taken in
- * front of him, since nothing is written.
- */
-const anonymisedHere = ref(false)
+const anonymised = computed(() => record.value?.anonymised_at != null)
 
-const anonymised = computed(
-  () => anonymisedHere.value || record.value?.anonymisedAt != null,
-)
-
-/**
- * What stands where her name was. A record that arrived anonymised already
- * carries its placeholder as `name`; one anonymised in front of him takes the
- * supplied label, which only the act can mint.
- */
-const anonymousLabel = computed(() =>
-  record.value?.anonymisedAt != null
-    ? record.value.name
-    : anonymousLabelFor(props.customerId),
-)
-
-/** Hers if she arrived anonymised; otherwise today, because it just happened. */
 const anonymisedOn = computed(() =>
-  formatShortDate(record.value?.anonymisedAt ?? new Date().toISOString()),
+  record.value?.anonymised_at ? formatShortDate(record.value.anonymised_at) : '',
 )
 
-// --- notes -----------------------------------------------------------------
-
-/**
- * What is remembered about her, shown as it is stored. The page is for reading;
- * her notes are corrected in the edit dialog with the rest of her details, so
- * this field is read-only and the Edit button is the one door to it.
- */
 const notes = computed(() => record.value?.notes ?? '')
 
-// --- "Spoke today" ---------------------------------------------------------
+// --- contact ---------------------------------------------------------------
 
-/**
- * The same module as the list: the dialog collects what he reached her by and
- * what she said, and nothing is written until he submits it. That is also why
- * there is no Undo here — the entry exists by the time the screen changes, and
- * the API has no way to take one back.
- */
-const contactOpen = ref(false)
-const contactDraft = reactive(blankContactLogDraft())
-const contactSaving = ref(false)
+const contactLog = useContactLog()
+
+/** The contact logged in this visit. Queued ones read saved once the queue empties. */
+const loggedHere = ref<LoggedContact | null>(null)
+const logged = computed<LoggedContact | null>(() => {
+  const entry = loggedHere.value
+  if (!entry || entry.state !== 'queued') return entry
+  if (contactLog.pending.value.has(props.customerId)) return entry
+  return { ...entry, state: contactLog.failed.value.has(props.customerId) ? 'failed' : 'saved' }
+})
+
+/** A status change the write reported. The contact log has nowhere to record it. */
+const statusChange = ref<StatusChange | null>(null)
+
 const contactError = ref('')
 
-/** `14:02` — the stamp beside the ✓, as on the list. */
-const CLOCK = new Intl.DateTimeFormat('en-GB', {
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
+async function logContact(kind: TapKind, note: string | null = null) {
+  const current = record.value
+  if (!current) return
 
-/** The contact logged in this visit. */
-const logged = ref<LoggedContact | null>(null)
-
-/**
- * A status change the data layer reported when the contact was written.
- *
- * It lives here rather than in the history query because the contact log cannot
- * answer it: nothing on the wire records that `quoted → customer` happened, so
- * the only status change this screen can show is one it watched happen. Dashed,
- * because the system decided it.
- */
-const statusChange = ref<ContactHistoryEntry | null>(null)
-
-/** The record as the contact dialog and `addContactLog` read one. */
-const row = computed(() => (record.value ? toCustomerRow(record.value, rule.value) : null))
-
-const history = computed(() => {
-  const entries = historyQuery.data.value ?? []
-  return statusChange.value ? [statusChange.value, ...entries] : entries
-})
-
-function openContact() {
-  contactDraft.kind = 'call'
-  contactDraft.note = ''
   contactError.value = ''
-  contactOpen.value = true
-}
-
-function dismissContact() {
-  if (contactSaving.value) return
-  contactOpen.value = false
-}
-
-async function submitContact() {
-  const current = row.value
-  if (!current || contactSaving.value) return
-
-  contactSaving.value = true
-  contactError.value = ''
+  loggedHere.value = { time: formatClock(), kind, state: 'saving', status: null, caption: null }
   try {
-    // Her status before the log goes with it: only this side knows what she was,
-    // and the answer says what she is now.
-    const result = await addContactLog(current.id, contactDraft, current.status, rule.value)
-
-    // If the data layer moved her, that is an event in its own right and it is
-    // drawn dashed, because the system decided it. The UI does not — and the
-    // contact log has nowhere to record it, so this is the only place it exists.
-    statusChange.value = result
-      ? {
-          id: 'logged-status',
-          date: 'today',
-          kind: 'status-change',
-          from: current.status,
-          to: result.status,
-          caption: result.statusCaption,
-        }
-      : null
-
-    logged.value = { time: CLOCK.format(new Date()), kind: contactDraft.kind, result }
-    contactOpen.value = false
-
-    // The entry is written; these read it back rather than echoing it. The
-    // history gains the new top row, and the record's `last_contact_at` — and so
-    // the phrase beside her number — catches up with it.
-    historyQuery.refetch()
-    customerQuery.refetch()
+    const result = await contactLog.log(current.id, kind, note)
+    const after = result?.customer.status ?? null
+    const cleared = current.status === 'dormant' && after !== null && after !== 'dormant'
+    loggedHere.value = {
+      ...loggedHere.value,
+      state: result ? 'saved' : 'queued',
+      status: after,
+      caption: cleared ? 'dormant cleared' : null,
+    }
+    statusChange.value =
+      cleared && after ? { from: current.status, to: after, caption: 'dormant cleared' } : null
   } catch (error) {
-    // Held open with what he typed: nothing was recorded, so he can try again.
-    contactError.value =
-      error instanceof Error ? error.message : 'Could not log the contact.'
-  } finally {
-    contactSaving.value = false
+    loggedHere.value = null
+    contactError.value = error instanceof Error ? error.message : 'Could not log the contact.'
   }
+}
+
+/** Logging with a note is the dialog: the note goes with the entry. */
+const noteOpen = ref(false)
+const noteDraft = reactive(blankContactLogDraft())
+
+function openNote() {
+  noteDraft.kind = 'call'
+  noteDraft.note = ''
+  contactError.value = ''
+  noteOpen.value = true
+}
+
+async function submitNote() {
+  noteOpen.value = false
+  await logContact(noteDraft.kind, noteDraft.note.trim() || null)
 }
 
 // --- her name and her number ------------------------------------------------
 
-/**
- * The edit form. It holds a copy rather than the record, so Cancel really is one
- * — nothing he types reaches the cache, and the page behind the dialog goes on
- * showing what is actually stored until the save comes back.
- */
 const editOpen = ref(false)
 const editDraft = reactive<CustomerEditDraft>({ name: '', phone: '', email: '', notes: '' })
 const editSaving = ref(false)
 const editError = ref('')
 
-/** The button it was opened from, so Escape and Cancel give focus back to it. */
 let editOpener: HTMLElement | null = null
 
 function openEdit(event: MouseEvent) {
@@ -253,13 +159,9 @@ async function submitEdit() {
     editOpen.value = false
     save.saved()
     nextTick(() => editOpener?.focus())
-
-    // Her page reads the new name; the list she came from must not still be
-    // holding the old one behind the breadcrumb.
     customerQuery.refetch()
-    queryClient.invalidateQueries({ queryKey: customerKeys.list() })
+    queryClient.invalidateQueries({ queryKey: customerKeys.lists() })
   } catch (error) {
-    // Held open with what he typed: nothing was changed, so he can try again.
     editError.value =
       error instanceof Error ? error.message : 'Could not save the change.'
     save.failed()
@@ -268,74 +170,86 @@ async function submitEdit() {
   }
 }
 
-// --- the two exits ---------------------------------------------------------
+// --- anonymise -------------------------------------------------------------
 
-type RemovalDialog = 'anonymise' | 'delete' | null
+const anonymiseOpen = ref(false)
+const anonymising = ref(false)
+const anonymiseError = ref('')
 
-const removalDialog = ref<RemovalDialog>(null)
-
-/**
- * What focus goes back to when a dialog closes — the button that opened it. The
- * door hands itself over rather than being read off `document.activeElement`,
- * which is only the button if the browser happened to focus it on the press.
- */
 let opener: HTMLElement | null = null
 
-function openRemoval(which: Exclude<RemovalDialog, null>, door: HTMLElement) {
+function openAnonymise(door: HTMLElement) {
   opener = door
-  removalDialog.value = which
+  anonymiseError.value = ''
+  anonymiseOpen.value = true
 }
 
-function closeRemoval() {
-  removalDialog.value = null
-  // After the dialog has gone, or focus lands on something being unmounted.
+function closeAnonymise() {
+  if (anonymising.value) return
+  anonymiseOpen.value = false
   nextTick(() => opener?.focus())
 }
 
-/**
- * Swapping one exit for the other. The opener is left as it was: he arrived from
- * the delete card, and that is still where closing returns him to.
- */
-function swapToAnonymise() {
-  removalDialog.value = 'anonymise'
+/** `POST /customers/{id}/anonymise`. The screen changes only once the server has done it. */
+async function runAnonymise() {
+  if (anonymising.value) return
+  anonymising.value = true
+  anonymiseError.value = ''
+  try {
+    const updated = await anonymiseCustomer(props.customerId)
+    queryClient.setQueryData(customerKeys.detail(props.customerId), updated)
+    queryClient.invalidateQueries({ queryKey: customerKeys.lists() })
+    historyQuery.refetch()
+    anonymiseOpen.value = false
+    nextTick(() => document.getElementById(HEADING_ID)?.focus())
+  } catch (error) {
+    anonymiseError.value =
+      error instanceof Error ? error.message : 'Could not anonymise her.'
+  } finally {
+    anonymising.value = false
+  }
 }
 
-/**
- * TODO(api): neither exit writes. Both endpoints exist and both are
- * irreversible, so neither was wired on a handoff that is UI and UX only:
- *
- *   anonymise → `POST /customers/{id}/anonymise`, which answers with the
- *               placeholder name and the `anonymised_at` the chip carries.
- *   delete    → `DELETE /customers/{id}/hard?confirm=true`.
- *
- * Everything either act looks like is already here: anonymise takes her name,
- * phone, WhatsApp, notes, the edit door and both exits off the screen in place;
- * delete returns to the list with the one transient line it is allowed.
- */
-function runRemoval(act: 'anonymise' | 'delete') {
-  removalDialog.value = null
+// --- archive ---------------------------------------------------------------
 
-  if (act === 'anonymise') {
-    anonymisedHere.value = true
-    // The button he pressed is being unmounted with the band, so focus goes to
-    // the heading — which is the thing that has just changed.
-    nextTick(() => document.getElementById(HEADING_ID)?.focus())
-    return
+const archiveOpen = ref(false)
+const archiving = ref(false)
+const archiveError = ref('')
+
+function openArchive(door: HTMLElement) {
+  opener = door
+  archiveError.value = ''
+  archiveOpen.value = true
+}
+
+function closeArchive() {
+  if (archiving.value) return
+  archiveOpen.value = false
+  nextTick(() => opener?.focus())
+}
+
+/** `DELETE /customers/{id}` stamps `archived_at`; she leaves the working list, so the screen does too. */
+async function runArchive() {
+  if (archiving.value) return
+  archiving.value = true
+  archiveError.value = ''
+  try {
+    await archiveCustomer(props.customerId)
+    await queryClient.invalidateQueries({ queryKey: customerKeys.lists() })
+    archiveOpen.value = false
+    router.push({ name: 'customers' })
+  } catch (error) {
+    archiveError.value = error instanceof Error ? error.message : 'Could not archive her.'
+  } finally {
+    archiving.value = false
   }
-
-  router.push({ name: 'customers', query: { deleted: record.value?.name ?? '' } })
 }
 
 // --- where the screen leads -------------------------------------------------
 
-/** One named house of hers. Out of scope here; the route is a stub. */
 const openHouse = (houseId: number) =>
   router.push({ name: 'house-detail', params: { id: props.customerId, houseId } })
 
-/**
- * Her first house or her fourth — the same form either way, and it has no id to
- * be addressed by until saving it mints one.
- */
 const newHouse = () => router.push({ name: 'house-new', params: { id: props.customerId } })
 </script>
 
@@ -360,15 +274,18 @@ const newHouse = () => router.push({ name: 'house-new', params: { id: props.cust
             :last-contact-phrase="lastContactPhrase(record)"
             :logged="logged"
             :anonymised="anonymised"
-            :anonymous-label="anonymousLabel"
+            :anonymous-label="record.name"
             :anonymised-on="anonymisedOn"
-            @spoke="openContact"
+            @spoke="logContact"
+            @note="openNote"
             @edit="openEdit"
           />
+          <SBanner v-if="contactError" variant="error">{{ contactError }}</SBanner>
 
           <CustomerContactHistory
             class="slot-history"
-            :entries="history"
+            :entries="historyQuery.data.value ?? []"
+            :change="statusChange"
             :loading="historyQuery.isPending.value"
             :failed="historyQuery.isError.value"
           />
@@ -396,14 +313,12 @@ const newHouse = () => router.push({ name: 'house-new', params: { id: props.cust
         />
       </div>
 
-      <!-- Always visible, both of them, at full contrast. Not once she has been
-           anonymised: there is nothing left of her to remove. -->
+      <!-- Not once she has been anonymised: there is nothing left of her to remove. -->
       <CustomerRemovalBand
-        v-if="!anonymised && removalFigures"
+        v-if="!loading && !anonymised"
         :name="record?.name ?? ''"
-        :figures="removalFigures"
-        @anonymise="openRemoval('anonymise', $event)"
-        @delete="openRemoval('delete', $event)"
+        @anonymise="openAnonymise"
+        @archive="openArchive"
       />
     </template>
   </AppLayout>
@@ -419,30 +334,29 @@ const newHouse = () => router.push({ name: 'house-new', params: { id: props.cust
   />
 
   <CustomerContactDialog
-    v-if="contactOpen && row"
-    :row="row"
-    :draft="contactDraft"
-    :saving="contactSaving"
-    :error="contactError"
-    @submit="submitContact"
-    @dismiss="dismissContact"
+    v-if="noteOpen && record"
+    :row="record"
+    :draft="noteDraft"
+    @submit="submitNote"
+    @dismiss="noteOpen = false"
   />
 
   <CustomerAnonymiseDialog
-    v-if="removalDialog === 'anonymise' && record && removalFigures"
+    v-if="anonymiseOpen && record"
     :name="record.name"
-    :figures="removalFigures"
-    @confirm="runRemoval('anonymise')"
-    @dismiss="closeRemoval"
+    :saving="anonymising"
+    :error="anonymiseError"
+    @confirm="runAnonymise"
+    @dismiss="closeAnonymise"
   />
 
-  <CustomerDeleteDialog
-    v-if="removalDialog === 'delete' && record && removalFigures"
+  <CustomerArchiveDialog
+    v-if="archiveOpen && record"
     :name="record.name"
-    :figures="removalFigures"
-    @confirm="runRemoval('delete')"
-    @swap="swapToAnonymise"
-    @dismiss="closeRemoval"
+    :saving="archiving"
+    :error="archiveError"
+    @confirm="runArchive"
+    @dismiss="closeArchive"
   />
 </template>
 

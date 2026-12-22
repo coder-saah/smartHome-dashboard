@@ -4,10 +4,12 @@ import { SBadge, SButton, SText } from '@/components/atoms'
 import { HEADING_ID } from '@/types/customerDetail'
 import {
   CONTACT_KIND_LABEL,
+  CONTACT_KIND_OPTIONS,
   phoneDigits,
   STATUS_BADGE,
   type CustomerStatus,
   type LoggedContact,
+  type TapKind,
 } from '@/types/customers'
 
 /**
@@ -26,19 +28,19 @@ const props = defineProps<{
   /** The contact logged in this visit, if there is one. */
   logged: LoggedContact | null
   anonymised: boolean
-  /** `Customer #0141` — what stands where her name was. */
+  /** The placeholder the server left where her name was. */
   anonymousLabel: string
   /** `30 Sep` — the date on the chip beside it. */
   anonymisedOn: string
 }>()
 
 /** The press goes with `edit`: the button is what focus comes back to. */
-defineEmits<{ spoke: []; edit: [event: MouseEvent] }>()
+defineEmits<{ spoke: [kind: TapKind]; note: []; edit: [event: MouseEvent] }>()
 
 const heading = computed(() => (props.anonymised ? props.anonymousLabel : props.name))
 
 /** The status the log answered with, if it answered with one. Nothing here decides it. */
-const status = computed(() => props.logged?.result?.status ?? props.status)
+const status = computed(() => props.logged?.status ?? props.status)
 
 /**
  * `wa.me` wants the number in full international form, and the record carries it
@@ -86,10 +88,26 @@ const whatsapp = computed(() => `https://wa.me/${phoneDigits(props.phone)}`)
     </div>
 
     <div class="actions">
-            <SText v-if="logged" type="list-meta" color="action-ink" class="stamp">
-        ✓ {{ CONTACT_KIND_LABEL[logged.kind] }} · {{ logged.time }}
+      <SText
+        v-if="logged"
+        type="list-meta"
+        :color="logged.state === 'failed' ? 'risk' : 'action-ink'"
+        class="stamp"
+      >
+        {{ logged.state === 'failed' ? '✕' : '✓' }} {{ CONTACT_KIND_LABEL[logged.kind] }} ·
+        {{ logged.time }} · {{ logged.state === 'failed' ? 'not saved' : logged.state }}
       </SText>
-      <SButton v-else size="toolbar" @click="$emit('spoke')">Spoke today</SButton>
+      <template v-else>
+        <SButton
+          v-for="option in CONTACT_KIND_OPTIONS"
+          :key="option.value"
+          size="toolbar"
+          @click="$emit('spoke', option.value)"
+        >
+          {{ option.label }}
+        </SButton>
+        <SButton variant="ghost" size="toolbar" @click="$emit('note')">With a note…</SButton>
+      </template>
 
       <!-- `PATCH /customers/{id}` rejects an anonymised customer, and there is
            nothing left to correct. Spoke today stays: she can still be rung. -->

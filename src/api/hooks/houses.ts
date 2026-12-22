@@ -1,6 +1,6 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { fetchHouse, fetchInstalledGroups, fetchRooms } from '@/api/houses'
+import { fetchComposition, fetchHouse, fetchInstalledGroups, fetchRooms } from '@/api/houses'
 
 /**
  * Three reads, three fates — the rule this project applies to every screen that
@@ -17,6 +17,17 @@ export const houseKeys = {
   detail: (id: number) => [...houseKeys.all, 'detail', id] as const,
   rooms: (id: number) => [...houseKeys.all, 'rooms', id] as const,
   installed: (id: number) => [...houseKeys.all, 'installed', id] as const,
+  composition: (id: number) => [...houseKeys.all, 'composition', id] as const,
+}
+
+/** Counts by room kind, as the house reports them (CUS-16). */
+export function useHouseComposition(id: MaybeRefOrGetter<number>) {
+  const houseId = computed(() => toValue(id))
+
+  return useQuery({
+    queryKey: computed(() => houseKeys.composition(houseId.value)),
+    queryFn: ({ signal }) => fetchComposition(houseId.value, signal),
+  })
 }
 
 /**
@@ -48,9 +59,9 @@ export function useHouseRooms(id: MaybeRefOrGetter<number>) {
  * Every installed row of the house, grouped by room, whatever its status.
  *
  * One query behind both the Installed tab and the count in every tab bar: the
- * count is a sum of these rows, and asking twice would let the tab and the
- * screen under it disagree. What the screen renders is this folded against the
- * rooms — see `toInstalledRooms`, which is where the two shapes meet.
+ * count is a sum of these lines, and asking twice would let the tab and the
+ * screen under it disagree. Empty rooms are filled in from the rooms list — see
+ * `installedByRoom`.
  */
 export function useInstalledGroups(id: MaybeRefOrGetter<number>) {
   const houseId = computed(() => toValue(id))

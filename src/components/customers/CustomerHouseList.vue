@@ -2,18 +2,19 @@
 import { computed } from 'vue'
 import { SBadge, SBanner, SButton, SText } from '@/components/atoms'
 import { houseAside } from '@/data/customerRemovalCopy'
-import type { HouseListItem } from '@/types/customerDetail'
+import type { ApiHouse } from '@/types/api'
+import { INTERNET_FLAG } from '@/types/house'
 
 /**
  * Her houses — one row each, in the order the endpoint answered. A list rather
  * than the handoff's single card because the endpoint is plural, and the count
  * is the first thing to read.
  *
- * **No address, area, landmark or GPS, at any width.** Those arrive on the same
- * request and are dropped at the mapper, so this component is never handed them.
+ * **No address, area, landmark or GPS, at any width.** Only the label and the
+ * internet flag are rendered.
  */
 const props = defineProps<{
-  houses: HouseListItem[]
+  houses: ApiHouse[]
   /** Nothing read yet. A revalidation never empties the list already up. */
   loading?: boolean
   /** The read came back other than 2xx. Said here, not as a page banner. */
@@ -69,9 +70,13 @@ const SKELETON_ROWS = 2
           class="row"
           @click="$emit('open', house.id)"
         >
-          <SText type="ui" class="name">{{ house.name }}</SText>
-          <SBadge v-if="house.condition" variant="category-outlined" size="status">
-            {{ house.condition }}
+          <SText type="ui" class="name">{{ house.label?.trim() || 'Unnamed house' }}</SText>
+          <SBadge
+            v-if="INTERNET_FLAG[house.internet_quality]"
+            variant="category-outlined"
+            size="status"
+          >
+            {{ INTERNET_FLAG[house.internet_quality] }}
           </SBadge>
         </button>
       </template>

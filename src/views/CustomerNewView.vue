@@ -25,7 +25,7 @@ const router = useRouter()
  * itself — one request, shared with the list's own cache, and the duplicate
  * check then costs nothing per keystroke.
  */
-const customersQuery = useCustomers()
+const customersQuery = useCustomers('everyone')
 
 const { draft, duplicate, saving, save, checkDuplicate } = useCustomerDraft(
   () => customersQuery.data.value ?? [],
@@ -38,7 +38,7 @@ async function submit(thenOpenHouse: boolean) {
   if (saving.value) return
   const id = await save()
   await router.push(
-    thenOpenHouse ? { name: 'customer-house', params: { id } } : { name: 'customers' },
+    thenOpenHouse ? { name: 'house-new', params: { id } } : { name: 'customers' },
   )
 }
 </script>

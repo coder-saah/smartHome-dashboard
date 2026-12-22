@@ -15,12 +15,8 @@ import {
   WIRING_HELPER_DESK,
   WIRING_PHRASES,
 } from '@/data/houseVisitCopy'
-import {
-  INTERNET_SEGMENTS,
-  type VisitNotesDraft,
-  type VisitPin,
-  type VisitRoom,
-} from '@/types/houseVisit'
+import type { ApiRoom } from '@/types/api'
+import { INTERNET_SEGMENTS, type VisitNotesDraft, type VisitPin } from '@/types/houseVisit'
 
 /**
  * A3 — the same visit, back at the desk, before quoting.
@@ -40,7 +36,7 @@ defineProps<{
   houseId: number
   draft: VisitNotesDraft
   pin: VisitPin | null
-  rooms: VisitRoom[]
+  rooms: ApiRoom[]
   roomsLoading?: boolean
   roomsFailed?: boolean
   installedCount: number | null
@@ -59,7 +55,7 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
         <!-- Three rows here rather than four: at the desk he is reading it back
              more often than writing it, and it grows by hand if he is not. -->
         <STextarea
-          v-model="draft.directions"
+          v-model="draft.landmark_directions"
           :label="DIRECTIONS_LABEL"
           :rows="3"
         />
@@ -69,7 +65,7 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
         <div class="where">
           <VisitPinDesk :pin="pin" @clear="$emit('clearPin')" />
           <SInput
-            v-model="draft.address"
+            v-model="draft.address_text"
             :label="ADDRESS_LABEL"
             :placeholder="ADDRESS_PLACEHOLDER"
           />
@@ -79,7 +75,7 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
       <VisitBlockDesk v-bind="BLOCKS.access">
         <STextarea
           ref="accessField"
-          v-model="draft.access"
+          v-model="draft.access_notes"
           :rows="2"
           aria-label="Getting in"
         />
@@ -93,7 +89,7 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
       <VisitBlockDesk v-bind="BLOCKS.wiring" boxed :helper="WIRING_HELPER_DESK">
         <STextarea
           ref="wiringField"
-          v-model="draft.wiring"
+          v-model="draft.wiring_notes"
           :rows="2"
           aria-label="Wiring — the neutral"
         />
@@ -109,12 +105,12 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
              and the note is a sentence, so stacking them would leave a hole. -->
         <div class="internet">
           <SSegmented
-            v-model="draft.internet"
+            v-model="draft.internet_quality"
             :options="INTERNET_SEGMENTS"
             variant="joined"
             size="md"
           />
-          <SInput v-model="draft.internetNote" aria-label="Internet, in detail" />
+          <SInput v-model="draft.internet_notes" aria-label="Internet, in detail" />
         </div>
       </VisitBlockDesk>
     </div>

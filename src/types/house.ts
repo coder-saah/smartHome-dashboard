@@ -1,5 +1,13 @@
 import type { ApiInternetQuality } from '@/types/api'
 
+/** Only the two that cost money get a chip. */
+export const INTERNET_FLAG: Record<ApiInternetQuality, string | null> = {
+  weak: 'internet weak',
+  none: 'no internet',
+  reliable: null,
+  unknown: null,
+}
+
 /**
  * What the house's phone header says about the record it is sitting over.
  *

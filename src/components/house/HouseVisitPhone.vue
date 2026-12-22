@@ -54,7 +54,7 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
       <!-- Four rows: it is the field this screen is mostly about, and it has to
            look like somewhere a paragraph goes. -->
       <STextarea
-        v-model="draft.directions"
+        v-model="draft.landmark_directions"
         :label="DIRECTIONS_LABEL"
         label-size="md"
         size="phone"
@@ -70,7 +70,7 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
       />
 
       <SInput
-        v-model="draft.address"
+        v-model="draft.address_text"
         :label="ADDRESS_LABEL"
         :placeholder="ADDRESS_PLACEHOLDER"
         size="phone"
@@ -80,7 +80,7 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
     <VisitBlockPhone v-bind="BLOCKS.access">
       <STextarea
         ref="accessField"
-        v-model="draft.access"
+        v-model="draft.access_notes"
         size="phone"
         :rows="3"
         aria-label="Getting in"
@@ -96,7 +96,7 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
     <VisitBlockPhone v-bind="BLOCKS.wiring" boxed :helper="WIRING_HELPER_PHONE">
       <STextarea
         ref="wiringField"
-        v-model="draft.wiring"
+        v-model="draft.wiring_notes"
         size="phone"
         :rows="3"
         aria-label="Wiring — the neutral"
@@ -113,12 +113,12 @@ const wiringField = ref<InstanceType<typeof STextarea> | null>(null)
            is no empty state to design: a house nobody has asked about is
            `unknown`, which is an answer. -->
       <SSegmented
-        v-model="draft.internet"
+        v-model="draft.internet_quality"
         :options="INTERNET_SEGMENTS"
         variant="joined"
         size="lg"
       />
-      <SInput v-model="draft.internetNote" size="phone" aria-label="Internet, in detail" />
+      <SInput v-model="draft.internet_notes" size="phone" aria-label="Internet, in detail" />
     </VisitBlockPhone>
   </div>
 </template>

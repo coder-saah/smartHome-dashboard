@@ -20,7 +20,7 @@
  * values these controls offer are the values the wire has.
  */
 
-import type { ApiInternetQuality, ApiSpaceSlug } from '@/types/api'
+import type { ApiHouse, ApiInternetQuality, ApiSpaceSlug } from '@/types/api'
 
 /** The four fixed values, in the order the control draws them. */
 export const INTERNET_VALUES = ['reliable', 'weak', 'none', 'unknown'] as const
@@ -29,30 +29,31 @@ export const INTERNET_SEGMENTS: { label: string; value: ApiInternetQuality }[] =
   INTERNET_VALUES.map((value) => ({ label: value, value }))
 
 /**
- * What he types. Six fields, in the order he meets them walking the house —
- * which is also the order they are drawn, because the scroll is the walk.
- *
- * The pin is not here: it is dropped, not typed, and it is the one thing on the
- * screen the laptop cannot set.
+ * What he types, keyed as the wire keys it: `ApiHouse`'s six note fields with
+ * `null` as the empty field a textarea shows. In the order he meets them
+ * walking the house. The pin is not here: it is dropped, not typed.
  */
-export interface VisitNotesDraft {
-  /** The big field, and the first on screen. */
-  directions: string
-  /** Optional, never primary. */
-  address: string
-  access: string
-  wiring: string
-  internet: ApiInternetQuality
-  internetNote: string
-}
+export type VisitNotesDraft = {
+  [K in 'landmark_directions' | 'address_text' | 'access_notes' | 'wiring_notes' | 'internet_notes']: string
+} & { internet_quality: ApiInternetQuality }
 
 export const blankVisitNotes = (): VisitNotesDraft => ({
-  directions: '',
-  address: '',
-  access: '',
-  wiring: '',
-  internet: 'unknown',
-  internetNote: '',
+  landmark_directions: '',
+  address_text: '',
+  access_notes: '',
+  wiring_notes: '',
+  internet_quality: 'unknown',
+  internet_notes: '',
+})
+
+/** The house's notes as the fields hold them. */
+export const visitNotesOf = (house: ApiHouse): VisitNotesDraft => ({
+  landmark_directions: house.landmark_directions ?? '',
+  address_text: house.address_text ?? '',
+  access_notes: house.access_notes ?? '',
+  wiring_notes: house.wiring_notes ?? '',
+  internet_quality: house.internet_quality,
+  internet_notes: house.internet_notes ?? '',
 })
 
 /**
@@ -90,17 +91,16 @@ export interface VisitPin {
  */
 export type RoomTypeState = 'confirmed' | 'guessed' | 'missing'
 
-export interface VisitRoom {
-  id: number
+/** What a type chip reads: a served room, or one held on this device. */
+export interface RoomLike {
   name: string
-  /** The space slug, or null for a room with no type — see the FLAG above. */
-  type: ApiSpaceSlug | null
-  /** Whether `type` was inferred from the name. Always false from the API. */
-  guessed: boolean
+  space_slug: ApiSpaceSlug | null
+  /** Whether this device guessed the slug from the name. */
+  guessed?: boolean
 }
 
-export const roomTypeState = (room: VisitRoom): RoomTypeState =>
-  room.type === null ? 'missing' : room.guessed ? 'guessed' : 'confirmed'
+export const roomTypeState = (room: RoomLike): RoomTypeState =>
+  room.space_slug === null ? 'missing' : room.guessed ? 'guessed' : 'confirmed'
 
 /**
  * The slug as he reads it. `living_room` is two words to everyone but the
@@ -130,15 +130,14 @@ export const ROOM_TYPES: readonly ApiSpaceSlug[] = [
  * type moves on, a blank takes the first. Block B does the rest — renaming,
  * adding, removing, reordering.
  */
-export function nextRoomType(room: VisitRoom): VisitRoom {
-  if (room.type === null) return { ...room, type: ROOM_TYPES[0], guessed: false }
+export function nextRoomSlug(room: RoomLike): ApiSpaceSlug {
+  if (room.space_slug === null) return ROOM_TYPES[0]
   // A guess is confirmed by being clicked: the word was already right.
-  if (room.guessed) return { ...room, guessed: false }
+  if (room.guessed) return room.space_slug
 
-  const at = ROOM_TYPES.indexOf(room.type)
+  const at = ROOM_TYPES.indexOf(room.space_slug)
   // A type from outside the cycle enters it at the top rather than nowhere.
-  const next = ROOM_TYPES[at === -1 ? 0 : (at + 1) % ROOM_TYPES.length]
-  return { ...room, type: next, guessed: false }
+  return ROOM_TYPES[at === -1 ? 0 : (at + 1) % ROOM_TYPES.length]
 }
 
 /**

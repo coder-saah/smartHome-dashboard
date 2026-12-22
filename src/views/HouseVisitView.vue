@@ -13,12 +13,11 @@ import HouseVisitPhoneHeader from '@/components/house/HouseVisitPhoneHeader.vue'
 import HouseVisitSkeleton from '@/components/house/HouseVisitSkeleton.vue'
 import VisitFooterPhone from '@/components/house/VisitFooterPhone.vue'
 import VisitOfflineNotice from '@/components/house/VisitOfflineNotice.vue'
-import { installedUnits } from '@/utils/mapper/installedMapper'
+import { installedUnits } from '@/types/installed'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnline } from '@/composables/useOnline'
 import { useSaveReporter } from '@/composables/useSaveState'
 import { useVisitNotes } from '@/composables/useVisitNotes'
-import { toVisitNotes, toVisitPin } from '@/utils/mapper/houseVisitMapper'
 
 /**
  * Module 5, block A — the house's **Visit notes** tab.
@@ -78,8 +77,13 @@ watch(
   () => houseQuery.data.value,
   (house) => {
     if (!house) return
-    visit.seed(toVisitNotes(house))
-    visit.seedPin(toVisitPin(house))
+    visit.seed(house)
+    // A stored pin has a position only; accuracy and time belong to a reading.
+    visit.seedPin(
+      house.gps_lat === null || house.gps_lng === null
+        ? null
+        : { lat: house.gps_lat, lng: house.gps_lng, accuracyM: null, time: null },
+    )
   },
   { immediate: true },
 )

@@ -10,8 +10,7 @@ import type {
 
 /** The three a row can be in. There is no action that puts one back to active. */
 type ApiDeviceStatus = ApiInstalledDevice['status']
-import type { VisitNotesDraft, VisitPin, VisitRoom } from '@/types/houseVisit'
-import { toVisitNotes, toVisitRoom } from '@/utils/mapper/houseVisitMapper'
+import type { VisitNotesDraft, VisitPin } from '@/types/houseVisit'
 import { apiGet, apiSend } from './http'
 
 /**
@@ -49,15 +48,13 @@ export const updateHouse = (id: number, patch: ApiHouseUpdate, keepalive?: boole
  */
 export const textOrNull = (value: string) => value.trim() || null
 
-/** The six note fields as the wire names them. */
+/** The changed note fields, blanks as `null`. The keys are already the wire's. */
 export function toHousePatch(fields: Partial<VisitNotesDraft>): ApiHouseUpdate {
   const patch: ApiHouseUpdate = {}
-  if (fields.directions !== undefined) patch.landmark_directions = textOrNull(fields.directions)
-  if (fields.address !== undefined) patch.address_text = textOrNull(fields.address)
-  if (fields.access !== undefined) patch.access_notes = textOrNull(fields.access)
-  if (fields.wiring !== undefined) patch.wiring_notes = textOrNull(fields.wiring)
-  if (fields.internet !== undefined) patch.internet_quality = fields.internet
-  if (fields.internetNote !== undefined) patch.internet_notes = textOrNull(fields.internetNote)
+  for (const [key, value] of Object.entries(fields) as [keyof VisitNotesDraft, string][]) {
+    if (key === 'internet_quality') patch.internet_quality = fields.internet_quality
+    else patch[key] = textOrNull(value)
+  }
   return patch
 }
 
@@ -71,10 +68,20 @@ export const toPinPatch = (pin: VisitPin | null): ApiHouseUpdate =>
  * `GET /houses/{id}/rooms` — the house's rooms in `sort_order`, archived ones
  * left out, which is the endpoint's own default.
  */
-export async function fetchRooms(houseId: number, signal?: AbortSignal): Promise<VisitRoom[]> {
-  const rooms = await apiGet<ApiRoom[]>(`/houses/${houseId}/rooms`, undefined, signal)
-  return rooms.map(toVisitRoom)
-}
+export const fetchRooms = (houseId: number, signal?: AbortSignal) =>
+  apiGet<ApiRoom[]>(`/houses/${houseId}/rooms`, undefined, signal)
+
+/** `GET /houses/{id}/composition` — room counts by kind, as the house reports them. */
+export const fetchComposition = (houseId: number, signal?: AbortSignal) =>
+  apiGet<{ space_slug: ApiSpaceSlug; count: number }[]>(
+    `/houses/${houseId}/composition`,
+    undefined,
+    signal,
+  )
+
+/** `POST /houses/{id}/rooms/bulk` — all or nothing; answers with the rooms created, in order. */
+export const createRooms = (houseId: number, rooms: { name: string; space_slug: ApiSpaceSlug }[]) =>
+  apiSend<ApiRoom[]>('POST', `/houses/${houseId}/rooms/bulk`, { rooms })
 
 /** `PATCH /rooms/{id}` — the write both the Visit notes card and block B make. */
 export const updateRoomSpace = (roomId: number, space: ApiSpaceSlug) =>
@@ -112,21 +119,9 @@ export const createRoom = (houseId: number, name: string, space: ApiSpaceSlug) =
 export const archiveRoom = (roomId: number, keepalive?: boolean) =>
   apiSend<ApiRoom>('DELETE', `/rooms/${roomId}`, undefined, undefined, keepalive)
 
-/**
- * `GET /houses/{id}/installed-devices` — every row, whatever its status.
- *
- * ⚠️ `include_removed` is not optional for this screen. The parameter is
- * documented as letting removed rows through, but the default view also drops
- * **faulty** ones — so without it a house with a broken bulb reads as a house
- * with nothing wrong, on the screen whose whole job is to say a bulb is broken.
- * The statuses are told apart here instead.
- */
+/** `GET /houses/{id}/installed-devices` — per room, one line per item, counted by status. */
 export const fetchInstalledGroups = (houseId: number, signal?: AbortSignal) =>
-  apiGet<ApiInstalledGroup[]>(
-    `/houses/${houseId}/installed-devices`,
-    { include_removed: 'true' },
-    signal,
-  )
+  apiGet<ApiInstalledGroup[]>(`/houses/${houseId}/installed-devices`, undefined, signal)
 
 // --- what the Installed tab writes ------------------------------------------
 
@@ -157,9 +152,11 @@ export const createDevice = (
 export const markDeviceFaulty = (deviceId: number) =>
   apiSend<ApiInstalledDevice>('POST', `/installed-devices/${deviceId}/faulty`)
 
+/** `POST /installed-devices/{id}/move` — the row to another room, or to none. */
+export const moveDevice = (deviceId: number, roomId: number | null) =>
+  apiSend<ApiInstalledDevice>('POST', `/installed-devices/${deviceId}/move`, { room_id: roomId })
+
 /** `POST /installed-devices/{id}/remove` — the whole row, off the wall. */
 export const markDeviceRemoved = (deviceId: number) =>
   apiSend<ApiInstalledDevice>('POST', `/installed-devices/${deviceId}/remove`)
 
-/** Re-exported so a caller reads the house's fields without a second import. */
-export { toVisitNotes }

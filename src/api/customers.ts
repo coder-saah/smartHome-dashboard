@@ -1,104 +1,42 @@
 import type {
+  ApiContactKind,
   ApiContactLogEntry,
   ApiContactResult,
   ApiCustomer,
   ApiCustomerCreate,
+  ApiCustomerSource,
   ApiCustomerUpdate,
   ApiDormancySettings,
   ApiHouse,
   ApiHouseCreate,
 } from '@/types/api'
 import { parseGps, type HouseDraft } from '@/types/house'
-import type { ContactHistoryEntry, HouseListItem } from '@/types/customerDetail'
-import {
-  type ContactLogDraft,
-  type CustomerDraft,
-  type CustomerEditDraft,
-  type CustomerLogResult,
-  type CustomerRecord,
-  type CustomerStatus,
-  type DormancyRule,
-} from '@/types/customers'
-import {
-  toApiContactKind,
-  toContactHistoryEntry,
-  toCustomerRecord,
-  toDormancyRule,
-  toHouseListItem,
-  toLogResult,
-} from '@/utils/mapper/customerMapper'
+import type { CustomerDraft, CustomerEditDraft } from '@/types/customers'
 import { apiGet, apiSend } from './http'
 
-/**
- * The seam between the wire and the customer list.
- *
- * What comes back is a `CustomerRecord`. The screen's row is that record read
- * against the dormancy rule, which is a separate request with a separate fate,
- * so the two are combined at the view rather than welded together here.
- */
-
-/**
- * `GET /customers`. Unpaginated, so the list is fetched once and worked over in
- * memory — that is what lets a keystroke re-filter without a round trip.
- * `include_dormant` because four of the six chips need those rows.
- */
-export async function fetchCustomers(signal?: AbortSignal): Promise<CustomerRecord[]> {
-  const rows = await apiGet<ApiCustomer[]>(
-    '/customers',
-    { include_dormant: 'true', sort: 'last_contact_desc' },
-    signal,
-  )
-  return rows.map(toCustomerRecord)
-}
+/** `GET /customers`, with the filter's own query — status and sort are the server's. */
+export const fetchCustomers = (query: Record<string, string>, signal?: AbortSignal) =>
+  apiGet<ApiCustomer[]>('/customers', query, signal)
 
 /** `GET /customers/{id}`. */
-export async function fetchCustomer(id: number, signal?: AbortSignal): Promise<CustomerRecord> {
-  return toCustomerRecord(await apiGet<ApiCustomer>(`/customers/${id}`, undefined, signal))
-}
+export const fetchCustomer = (id: number, signal?: AbortSignal) =>
+  apiGet<ApiCustomer>(`/customers/${id}`, undefined, signal)
+
+/** `GET /customers/{id}/contact-logs` — most recent first, as served. */
+export const fetchContactLogs = (id: number, signal?: AbortSignal) =>
+  apiGet<ApiContactLogEntry[]>(`/customers/${id}/contact-logs`, undefined, signal)
+
+/** `GET /customers/{id}/houses`. Archived houses are left out by default. */
+export const fetchHouses = (id: number, signal?: AbortSignal) =>
+  apiGet<ApiHouse[]>(`/customers/${id}/houses`, undefined, signal)
+
+/** `GET /houses?internet_quality=weak,none` — every house with poor or no internet. */
+export const fetchPoorInternetHouses = (signal?: AbortSignal) =>
+  apiGet<ApiHouse[]>('/houses', { internet_quality: 'weak,none' }, signal)
 
 /**
- * `GET /customers/{id}/contact-logs` — her contact history, as block F's detail
- * screen reads it.
- *
- * Most recent first, in the order the endpoint gives: the screen renders the
- * sequence it is handed and never re-sorts it. Its own request, so a history
- * that cannot be read costs the history and not her record.
- */
-export async function fetchContactLogs(
-  id: number,
-  signal?: AbortSignal,
-): Promise<ContactHistoryEntry[]> {
-  const entries = await apiGet<ApiContactLogEntry[]>(
-    `/customers/${id}/contact-logs`,
-    undefined,
-    signal,
-  )
-  return entries.map(toContactHistoryEntry)
-}
-
-/**
- * `GET /customers/{id}/houses` — her houses, in one request.
- *
- * One request is the whole constraint, and it decides what the list can say. The
- * houses payload carries no room, device or fault counts: those are
- * `GET /houses/{id}/composition` and `GET /houses/{id}/installed-devices`, one
- * call each **per house**, which is where the N+1 would start. So the list shows
- * what a house is called and the one condition the payload states outright.
- *
- * Archived houses are left out: the `archived` flag is not sent, which is the
- * endpoint's own default.
- */
-export async function fetchHouses(id: number, signal?: AbortSignal): Promise<HouseListItem[]> {
-  const houses = await apiGet<ApiHouse[]>(`/customers/${id}/houses`, undefined, signal)
-  return houses.map(toHouseListItem)
-}
-
-/**
- * `POST /customers/{id}/houses` — the house the form just started.
- *
- * Blanks go as `null` rather than as `""`, as everywhere else on this module:
- * an address nobody wrote down is not an empty address. The GPS pair is sent
- * only when both halves parsed, because half a coordinate is not a position.
+ * `POST /customers/{id}/houses`. Blanks go as `null`; the GPS pair only when both
+ * halves parsed.
  */
 export async function createHouse(
   customerId: number,
@@ -124,80 +62,64 @@ export async function createHouse(
   return { id: created.id }
 }
 
-/**
- * `GET /settings/dormancy`. Its own request, so a screen that cannot read the
- * rule still lists every customer; it just stops judging them.
- */
-export async function fetchDormancyRule(signal?: AbortSignal): Promise<DormancyRule> {
-  return toDormancyRule(
-    await apiGet<ApiDormancySettings>('/settings/dormancy', undefined, signal),
-  )
-}
+/** `GET /settings/dormancy`. */
+export const fetchDormancySettings = (signal?: AbortSignal) =>
+  apiGet<ApiDormancySettings>('/settings/dormancy', undefined, signal)
+
+/** `PATCH /settings/dormancy`. */
+export const updateDormancySettings = (days: number) =>
+  apiSend<ApiDormancySettings>('PATCH', '/settings/dormancy', { dormant_after_days: days })
 
 /**
- * `POST /customers/{id}/contact-logs` — the entry the dialog collects. Writing
- * it recomputes `last_contact_at`, which is what clears a dormancy.
- *
- * `before` is the status the row was showing: the answer says what she is now,
- * and only the caller knows what she was. Nothing is written until he submits,
- * so cancelling the dialog leaves no trace — there is no delete for an entry.
+ * `POST /customers/{id}/contact-logs`. `occurred_at` is the moment of the tap, so
+ * a contact queued offline keeps the time it happened.
  */
-export async function addContactLog(
+export const addContactLog = (
   customerId: number,
-  draft: ContactLogDraft,
-  before: CustomerStatus,
-  rule: DormancyRule | null,
-): Promise<CustomerLogResult | null> {
-  const { customer } = await apiSend<ApiContactResult>(
-    'POST',
-    `/customers/${customerId}/contact-logs`,
-    { kind: toApiContactKind(draft.kind), note: draft.note.trim() || null },
-  )
-  return toLogResult(before, toCustomerRecord(customer), rule)
-}
+  entry: { kind: ApiContactKind; note: string | null; occurred_at: string },
+) => apiSend<ApiContactResult>('POST', `/customers/${customerId}/contact-logs`, entry)
 
-/**
- * `PATCH /customers/{id}` — what block F's screens may change about her.
- *
- * **Only the fields passed are sent.** The endpoint leaves an omitted field
- * untouched, so the dialog sends all four and the notes field on the page sends
- * only `notes` — which is what stops a note saved while a rename is in flight
- * from writing the old name back over it.
- *
- * An emptied value goes as an explicit `null` rather than as `""`: the wire's
- * own distinction between a blank string and nothing at all, and the way a
- * number taken down wrongly is taken off.
- *
- * The endpoint rejects an anonymised customer. The screen offers neither door in
- * that state, so a 400 here means the record was anonymised elsewhere while the
- * form was open — which is why the dialog holds what he typed.
- */
+/** `PATCH /customers/{id}` — only the fields passed are sent; an emptied one goes as `null`. */
 export async function updateCustomer(
   id: number,
   fields: Partial<CustomerEditDraft>,
-): Promise<CustomerRecord> {
+): Promise<ApiCustomer> {
   const body: ApiCustomerUpdate = {}
-  // A name is never cleared; the other three are, and `null` is how.
   if (fields.name !== undefined) body.name = fields.name.trim()
   if (fields.phone !== undefined) body.phone = fields.phone.trim() || null
   if (fields.email !== undefined) body.email = fields.email.trim() || null
   if (fields.notes !== undefined) body.notes = fields.notes.trim() || null
 
-  return toCustomerRecord(await apiSend<ApiCustomer>('PATCH', `/customers/${id}`, body))
+  return apiSend<ApiCustomer>('PATCH', `/customers/${id}`, body)
 }
 
-/**
- * `POST /customers`. The id is minted by the save. What she asked about goes to
- * `notes` — `source` is how she was found, a different question the form does
- * not put.
- */
+/** `POST /customers/{id}/anonymise` — answers with the placeholder name and `anonymised_at`. */
+export const anonymiseCustomer = (id: number) =>
+  apiSend<ApiCustomer>('POST', `/customers/${id}/anonymise`)
+
+/** `DELETE /customers/{id}` — archives: stamps `archived_at`, erases nothing. */
+export const archiveCustomer = (id: number) => apiSend<ApiCustomer>('DELETE', `/customers/${id}`)
+
+/** `POST /customers`. What she asked about goes to `notes`; how she heard to `source`. */
 export async function createCustomer(draft: CustomerDraft): Promise<{ id: number }> {
+  const text = (value: string) => value.trim() || null
   const body: ApiCustomerCreate = {
     name: draft.name.trim(),
-    phone: draft.phone.trim() || null,
+    phone: text(draft.phone),
+    alt_phone: text(draft.alt_phone),
+    email: text(draft.email),
+    source: text(draft.source),
     status: 'enquiry',
-    notes: draft.asked.trim() || null,
+    notes: text(draft.asked),
   }
   const created = await apiSend<ApiCustomer>('POST', '/customers', body)
   return { id: created.id }
 }
+
+/** `GET /customers/sources` — most-used first; starts empty. */
+export const fetchSources = (signal?: AbortSignal) =>
+  apiGet<ApiCustomerSource[]>('/customers/sources', undefined, signal)
+
+/** `POST /customers/sources/merge` — answers with the list as it now stands. */
+export const mergeSources = (from: string, to: string) =>
+  apiSend<ApiCustomerSource[]>('POST', '/customers/sources/merge', { from, to })

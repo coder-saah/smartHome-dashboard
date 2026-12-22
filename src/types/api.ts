@@ -451,9 +451,25 @@ export interface ApiInstalledDevice {
 }
 
 /**
- * `GET /houses/{id}/installed-devices` — grouped by room, rooms in `sort_order`,
- * with the whole-house group (`room: null`) last. There is no scalar count on
- * the wire; a count is the length of what comes back.
+ * One item in one room of `GET /houses/{id}/installed-devices`. `active` counts
+ * the working units and `on_wall` the working and faulty together; `rows` are
+ * the records behind the line, whose ids every write uses.
+ */
+export interface ApiInstalledLine {
+  item_id: number
+  item_name: string | null
+  active: number
+  faulty: number
+  removed: number
+  on_wall: number
+  /** The latest `removed_at` among its rows. */
+  removed_at: string | null
+  rows: ApiInstalledDevice[]
+}
+
+/**
+ * `GET /houses/{id}/installed-devices` — rooms that hold something, in
+ * `sort_order`, with the whole-house group (`room: null`) last.
  */
 export interface ApiInstalledGroup {
   room: {
@@ -462,14 +478,21 @@ export interface ApiInstalledGroup {
     space_slug: ApiSpaceSlug
     archived_at: string | null
   } | null
-  devices: ApiInstalledDevice[]
+  items: ApiInstalledLine[]
 }
 
-/** `GET /settings/dormancy`. */
+/** `GET` and `PATCH /settings/dormancy`. */
 export interface ApiDormancySettings {
   dormant_after_days: number
-  /** The shipped default, for a "reset" affordance. */
+  /** The shipped default (30), for a "reset" affordance. */
   default_dormant_after_days: number
+}
+
+/** An entry of `GET /customers/sources` and `POST /customers/sources/merge`, most-used first. */
+export interface ApiCustomerSource {
+  source: string
+  people: number
+  became_customers: number
 }
 
 /** The error envelope every route shares. */

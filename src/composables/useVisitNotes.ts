@@ -6,20 +6,19 @@ import {
   updateHouse,
   updateRoomSpace,
 } from '@/api/houses'
-import { toVisitNotes } from '@/utils/mapper/houseVisitMapper'
 import { ApiRequestError } from '@/api/http'
 import {
   blankVisitNotes,
-  nextRoomType,
+  nextRoomSlug,
   INTERNET_VALUES,
   ROOM_TYPES,
+  visitNotesOf,
   type HeldItem,
   type VisitNotesDraft,
   type VisitPin,
-  type VisitRoom,
 } from '@/types/houseVisit'
 import { isFiniteNumber, isRecord, sessionFamily, type Validator } from '@/utils/storage'
-import type { ApiSpaceSlug } from '@/types/api'
+import type { ApiHouse, ApiRoom, ApiSpaceSlug } from '@/types/api'
 
 /**
  * What he types in her house, and everything that happens to it afterwards.
@@ -97,25 +96,25 @@ const isVisitNotes: Validator<VisitNotesDraft> = (raw) => {
   const text = (key: keyof VisitNotesDraft) =>
     typeof record[key] === 'string' ? (record[key] as string) : null
 
-  const directions = text('directions')
-  const address = text('address')
-  const access = text('access')
-  const wiring = text('wiring')
-  const internetNote = text('internetNote')
-  const internet = INTERNET_VALUES.find((value) => value === record.internet)
+  const landmark_directions = text('landmark_directions')
+  const address_text = text('address_text')
+  const access_notes = text('access_notes')
+  const wiring_notes = text('wiring_notes')
+  const internet_notes = text('internet_notes')
+  const internet_quality = INTERNET_VALUES.find((value) => value === record.internet_quality)
 
   if (
-    directions === null ||
-    address === null ||
-    access === null ||
-    wiring === null ||
-    internetNote === null ||
-    internet === undefined
+    landmark_directions === null ||
+    address_text === null ||
+    access_notes === null ||
+    wiring_notes === null ||
+    internet_notes === null ||
+    internet_quality === undefined
   ) {
     return null
   }
 
-  return { directions, address, access, wiring, internet, internetNote }
+  return { landmark_directions, address_text, access_notes, wiring_notes, internet_quality, internet_notes }
 }
 
 const isSpan: Validator<Span> = (raw) => {
@@ -221,21 +220,21 @@ const widest = (spans: Span[]): Span => ({
  * are one word here.
  */
 const QUEUE_WORD: Record<NoteField, string> = {
-  directions: 'directions',
-  address: 'address',
-  access: 'access',
-  wiring: 'wiring',
-  internet: 'internet',
-  internetNote: 'internet',
+  landmark_directions: 'directions',
+  address_text: 'address',
+  access_notes: 'access',
+  wiring_notes: 'wiring',
+  internet_quality: 'internet',
+  internet_notes: 'internet',
 }
 
 const FIELD_ORDER: NoteField[] = [
-  'directions',
-  'address',
-  'access',
-  'wiring',
-  'internet',
-  'internetNote',
+  'landmark_directions',
+  'address_text',
+  'access_notes',
+  'wiring_notes',
+  'internet_quality',
+  'internet_notes',
 ]
 
 /** A write that never reached the server is not a write that was refused. */
@@ -264,7 +263,7 @@ const MAX_WAIT_MS = 30_000
 export function useVisitNotes(houseId: number) {
   const draft = reactive<VisitNotesDraft>(blankVisitNotes())
   const pin = ref<VisitPin | null>(null)
-  const rooms = ref<VisitRoom[]>([])
+  const rooms = ref<ApiRoom[]>([])
 
   /** Edits the server has not accepted yet. Empty is "everything is sent". */
   const pendingFields = reactive(new Map<NoteField, Span>())
@@ -293,7 +292,7 @@ export function useVisitNotes(houseId: number) {
 
   /** The value as the wire would carry it. `internet` is an enum and goes as-is. */
   const onWire = (field: NoteField, from: VisitNotesDraft) =>
-    field === 'internet' ? from.internet : textOrNull(from[field] as string)
+    field === 'internet_quality' ? from.internet_quality : textOrNull(from[field] as string)
 
   /** Nothing to send: what he has is what the server already has. */
   const settled = (field: NoteField) => onWire(field, draft) === onWire(field, server)
@@ -362,7 +361,8 @@ export function useVisitNotes(houseId: number) {
    * one field was outstanding does not pin the whole form to a stale snapshot —
    * only the part that is genuinely his.
    */
-  function seed(notes: VisitNotesDraft) {
+  function seed(house: ApiHouse) {
+    const notes = visitNotesOf(house)
     server = { ...notes }
 
     const takeFromRecord = FIELD_ORDER.filter((field) => !pendingFields.has(field))
@@ -402,16 +402,16 @@ export function useVisitNotes(houseId: number) {
   }
 
   /** The rooms as read. A type he chose and has not sent stands over theirs. */
-  function seedRooms(next: VisitRoom[]) {
+  function seedRooms(next: ApiRoom[]) {
     rooms.value = next.map((room) => {
       const mine = pendingRooms.get(room.id)
-      return mine ? { ...room, type: mine.slug, guessed: false } : room
+      return mine ? { ...room, space_slug: mine.slug } : room
     })
 
     // Same as the fields: a choice the record already agrees with was sent.
     for (const [id, edit] of [...pendingRooms.entries()]) {
       const onRecord = next.find((room) => room.id === id)
-      if (onRecord && onRecord.type === edit.slug) pendingRooms.delete(id)
+      if (onRecord && onRecord.space_slug === edit.slug) pendingRooms.delete(id)
     }
 
     if (pendingRooms.size > 0) flushRooms()
@@ -494,7 +494,7 @@ export function useVisitNotes(houseId: number) {
 
       // The answer is the whole house, so it is what the server holds rather
       // than what we hoped it would hold.
-      server = toVisitNotes(saved)
+      server = visitNotesOf(saved)
       serverPin =
         saved.gps_lat === null || saved.gps_lng === null
           ? null
@@ -575,15 +575,13 @@ export function useVisitNotes(houseId: number) {
     const before = rooms.value.find((room) => room.id === roomId)
     if (!before) return
 
-    const after = nextRoomType(before)
-    rooms.value = rooms.value.map((room) => (room.id === roomId ? after : room))
+    const slug = nextRoomSlug(before)
+    rooms.value = rooms.value.map((room) => (room.id === roomId ? { ...room, space_slug: slug } : room))
 
-    // Confirming a guess changes nothing the wire holds, so there is nothing to
-    // send: `space_slug` was already this value, it was only marked uncertain.
-    if (after.type === null || after.type === before.type) return
+    if (slug === before.space_slug) return
 
     pendingRooms.set(roomId, {
-      slug: after.type,
+      slug,
       span: touch(pendingRooms.get(roomId)?.span, Date.now()),
     })
     persist()

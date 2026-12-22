@@ -174,18 +174,27 @@ export const formatLongDate = (iso: string) => {
   return `${SHORT_DAY.format(date)} ${LONG_MONTH.format(date)} ${date.getFullYear()}`
 }
 
-/**
- * An ISO date-time as `August` — the month named inside a sentence, where
- * `Aug` would read as an abbreviation he has to expand mid-read. No year: the
- * sentence is about his books this year.
- */
-export const formatMonthName = (iso: string) => LONG_MONTH.format(new Date(iso))
-
 /** An ISO date-time as `Aug 2026` — a month is as precise as "since" gets. */
 export const formatMonthYear = (iso: string) => {
   const date = new Date(iso)
   return `${SHORT_MONTH.format(date)} ${date.getFullYear()}`
 }
+
+/** A contact's date: `today` for one on the day being read, `24 Sep` otherwise. */
+export function formatLogDate(iso: string, now = new Date()): string {
+  const at = new Date(iso)
+  const today =
+    at.getFullYear() === now.getFullYear() &&
+    at.getMonth() === now.getMonth() &&
+    at.getDate() === now.getDate()
+  return today ? 'today' : formatShortDate(iso)
+}
+
+/** `14:02`. */
+export const formatClock = (date = new Date()) =>
+  new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(
+    date,
+  )
 
 /** Splits `text` into matched / unmatched runs for the search highlight. */
 export function splitOnMatch(text: string, query: string): { text: string; match: boolean }[] {
