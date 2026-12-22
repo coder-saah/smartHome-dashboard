@@ -7,7 +7,7 @@ import AppLayout from '@/components/app/AppLayout.vue'
 import InstalledCorrectPhone from '@/components/house/InstalledCorrectPhone.vue'
 import { useHouseInstalledEditor } from '@/composables/useHouseInstalledEditor'
 import { useMediaQuery } from '@/composables/useMediaQuery'
-import { toInstalledRooms } from '@/utils/mapper/installedMapper'
+import { installedByRoom, roomIdOf } from '@/types/installed'
 
 /**
  * C2 — correcting one room's counts by hand, on the phone.
@@ -31,7 +31,7 @@ const roomsQuery = useHouseRooms(() => props.houseId)
 const installedQuery = useInstalledGroups(() => props.houseId)
 
 const record = computed(() =>
-  toInstalledRooms(roomsQuery.data.value ?? [], installedQuery.data.value ?? []),
+  installedByRoom(roomsQuery.data.value ?? [], installedQuery.data.value ?? []),
 )
 
 const installed = useHouseInstalledEditor(props.houseId)
@@ -39,7 +39,7 @@ const installed = useHouseInstalledEditor(props.houseId)
 watch(record, (next) => installed.seed(next), { immediate: true })
 
 const room = computed(
-  () => installed.rooms.value.find((candidate) => candidate.id === props.roomId) ?? null,
+  () => installed.rooms.value.find((candidate) => roomIdOf(candidate) === props.roomId) ?? null,
 )
 
 /** Still reading. A room that is not here yet is not a room that is gone. */
@@ -85,12 +85,14 @@ watch(
     <InstalledCorrectPhone
       v-if="room && isPhone"
       :room="room"
+      :rooms="installed.rooms.value"
       :can-step="installed.canStep"
       :catalogue="catalogue"
       @cancel="close"
       @done="close"
       @step="installed.step"
       @add="installed.addDevice"
+      @move="installed.move"
     />
   </AppLayout>
 </template>

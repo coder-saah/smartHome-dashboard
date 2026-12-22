@@ -1,106 +1,22 @@
 /**
  * Module 5, block C — the house's **What's installed** tab.
  *
- * The record a stranger reads a year from now, before touching a switch. Two
- * rules shape every type in this file:
- *
- *   **Counts only.** There is no unit, no serial and no "which one". `1 of 2
- *   faulty` is the whole answer, and nothing here can express a finer one.
- *
- *   **Who wrote it.** Every line says whether a job put it there or a person
- *   did, because that is what tells a later reader how much to trust it. It is
- *   the one piece of provenance the screen carries, and it is drawn as the
- *   system's solid/dashed language rather than as a word.
- *
- * ⚠️ This shape is **not** `ApiInstalledDevice`. The wire carries one row per
- * item per room per status, each with its own `quantity`; a line here carries
- * all three counts at once. The fold between them is in
- * `@/utils/mapper/installedMapper`, and it is the one business rule this module
- * had to settle for itself — see that file for what it decides and why.
+ * The lines are `ApiInstalledLine` as served: one per item per room, counted by
+ * status. What is here is display only — the words a line is read in, and which
+ * of its rows a write goes to.
  */
 
-import type { ApiSpaceSlug } from '@/types/api'
+import type { ApiInstalledDevice, ApiInstalledGroup, ApiInstalledLine, ApiRoom } from '@/types/api'
+import { formatShortDate } from '@/utils/format'
 
 /** Who put a line in the record. Dashed is the system's, solid is his. */
 export type WrittenBy = 'job' | 'hand'
 
-/** The three counts a device line carries, and the only three. */
+/** The three columns a line shows. `active` is the column of units on the wall. */
 export type CountField = 'active' | 'faulty' | 'removed'
-
-/**
- * The wire rows behind one line, by status.
- *
- * A line is a fold of up to three rows — the same catalogue item in the same
- * room, once per status — and correcting a count means moving units between
- * them. Null is "no row of that status exists yet", which is a different thing
- * from a row holding zero: the wire has no row holding zero.
- */
-export interface DeviceRows {
-  active: number | null
-  faulty: number | null
-  removed: number | null
-}
-
-export interface InstalledDevice {
-  /**
-   * `r4-i12` — the room and the catalogue item, which is what makes a line a
-   * line. Not a row id: a line is up to three rows and none of them is the one
-   * the screen is about.
-   */
-  id: string
-  /** The catalogue item, which is what the fold groups by. */
-  itemId: number
-  /** Null for the whole-house group, which belongs to no room. */
-  roomId: number | null
-  /** The wire rows this line was folded from. */
-  rows: DeviceRows
-  /** The catalogue item's name, as the record names it. */
-  name: string
-  active: number
-  faulty: number
-  removed: number
-  /** `1 of 2 faulty` — how many of the units on the wall are broken. */
-  faultPill: string | null
-  /** `flickers · reported 22 Sep`. Supplied. */
-  faultNote: string | null
-  /** `removed 14 Aug · swapped for 16A`. Supplied. */
-  removedNote: string | null
-  source: WrittenBy
-  /** `14 Aug` — the date beside the source, as the chip says it. */
-  sourceDate: string
-}
-
-export interface InstalledRoom {
-  /** Null for the whole-house group — equipment that belongs to no room. */
-  id: number | null
-  name: string
-  /**
-   * Null for the whole-house group. The handoff says a house has no
-   * "whole house" room and the Rooms tab offers none; the record still has
-   * equipment that sits in no room, and hiding it would make the record lie
-   * about what is on the wall. See `WHOLE_HOUSE_ROOM`.
-   */
-  type: ApiSpaceSlug | null
-  devices: InstalledDevice[]
-}
 
 /** What the whole-house group is called where it has to be called something. */
 export const WHOLE_HOUSE_ROOM = 'Whole house'
-
-/** Everything the two screens read, for one house. */
-export interface InstalledRecord {
-  rooms: InstalledRoom[]
-  /**
-   * `14 Aug` — the last job to write anything here, or null when no job has.
-   *
-   * ⚠️ Every row this API has returned so far carries `job_id: null`, so in
-   * practice nothing here has been written by a job yet and the footer has no
-   * date to give.
-   */
-  lastJobDate: string | null
-  /** The three lines above the rooms, off the house's own notes. */
-  beforeYouTouch: BeforeYouTouch
-}
 
 /** What a fixer needs before touching a switch, in three lines. */
 export interface BeforeYouTouch {
@@ -109,30 +25,94 @@ export interface BeforeYouTouch {
   access: string
 }
 
+/** `r4-i12` — the room and the item, which is what makes a line a line. */
+export const lineKey = (roomId: number | null, itemId: number) =>
+  `r${roomId ?? 'whole'}-i${itemId}`
+
+export const roomIdOf = (group: ApiInstalledGroup) => group.room?.id ?? null
+
+export const roomNameOf = (group: ApiInstalledGroup) => group.room?.name ?? WHOLE_HOUSE_ROOM
+
+/** A catalogue item that has since been deleted still has to be called something. */
+export const lineName = (line: ApiInstalledLine) => line.item_name ?? `Item #${line.item_id}`
+
+/** The figure a column shows: the `active` column is everything on the wall. */
+export const shownCount = (line: ApiInstalledLine, field: CountField) =>
+  field === 'active' ? line.on_wall : line[field]
+
+/** The first row of a status — for the words a line shows, not for writes. */
+export const rowOf = (line: ApiInstalledLine, status: ApiInstalledDevice['status']) =>
+  line.rows.find((row) => row.status === status) ?? null
+
 /**
- * A line nobody has any of any more: it was removed and nothing replaced it.
- * It keeps its room and its strike-through, and it is hidden until asked for.
+ * The row of a status a step writes to: the largest, so a unit leaving it is
+ * the least likely to empty it. A line can hold several rows of one status once
+ * devices have been moved or written by more than one job.
  */
-export const isRemovedOnly = (device: InstalledDevice) =>
-  device.active === 0 && device.faulty === 0 && device.removed > 0
+export const largestRowOf = (line: ApiInstalledLine, status: ApiInstalledDevice['status']) =>
+  line.rows
+    .filter((row) => row.status === status)
+    .reduce<ApiInstalledDevice | null>(
+      (largest, row) => (largest === null || row.quantity > largest.quantity ? row : largest),
+      null,
+    )
 
-/** A room with something wrong in it — the one thing that takes the amber tint. */
-export const roomHasFault = (room: InstalledRoom) =>
-  room.devices.some((device) => device.faulty > 0)
+/** A row of one unit, which an action endpoint can flip whole — or null. */
+export const singleRowOf = (line: ApiInstalledLine, status: ApiInstalledDevice['status']) =>
+  line.rows.find((row) => row.status === status && row.quantity === 1) ?? null
+
+/** `1 of 2 faulty`. */
+export const faultPill = (line: ApiInstalledLine) =>
+  line.faulty > 0 ? `${line.faulty} of ${line.on_wall} faulty` : null
+
+/** The faulty row's own words. There is no fault date on the wire. */
+export const faultNote = (line: ApiInstalledLine) => rowOf(line, 'faulty')?.notes ?? null
+
+/** `removed 14 Aug · swapped for 16A`. */
+export function removedNote(line: ApiInstalledLine): string | null {
+  if (line.removed === 0) return null
+  const when = line.removed_at ? `removed ${formatShortDate(line.removed_at)}` : 'removed'
+  const notes = rowOf(line, 'removed')?.notes
+  return notes ? `${when} · ${notes}` : when
+}
+
+/** A row a job wrote carries its `job_id`; one somebody typed does not. */
+export const writtenBy = (line: ApiInstalledLine): WrittenBy =>
+  line.rows.some((row) => row.job_id !== null) ? 'job' : 'hand'
+
+export function writtenOn(line: ApiInstalledLine): string {
+  const row = rowOf(line, 'active') ?? rowOf(line, 'faulty') ?? line.rows[0]
+  return row ? formatShortDate(row.installed_at ?? row.updated_at) : ''
+}
+
+/** A line nobody has any of any more. Hidden until asked for. */
+export const isRemovedOnly = (line: ApiInstalledLine) => line.on_wall === 0 && line.removed > 0
+
+export const roomHasFault = (group: ApiInstalledGroup) =>
+  group.items.some((line) => line.faulty > 0)
+
+export const roomOnWall = (group: ApiInstalledGroup) =>
+  group.items.reduce((total, line) => total + line.on_wall, 0)
+
+export const roomIsEmpty = (group: ApiInstalledGroup) =>
+  group.items.every((line) => line.on_wall === 0)
 
 /**
- * What the room header says after its type: `bedroom · 4 active`.
- *
- * `active` is everything on the wall, the broken ones included — see the
- * mapper. So the header is the sum of the column, and a room with one faulty
- * bulb still has that bulb in its total, because it is still up there.
+ * The house's rooms in walk order with what each holds. The endpoint leaves out
+ * rooms that hold nothing, and an empty room is one the screen shows.
  */
-export const roomActive = (room: InstalledRoom) =>
-  room.devices.reduce((total, device) => total + device.active, 0)
-
-/** Whether a room has anything at all — removed lines are not "installed". */
-export const roomIsEmpty = (room: InstalledRoom) =>
-  room.devices.every((device) => device.active === 0 && device.faulty === 0)
+export function installedByRoom(
+  rooms: readonly Pick<ApiRoom, 'id' | 'name' | 'space_slug' | 'archived_at'>[],
+  groups: readonly ApiInstalledGroup[],
+): ApiInstalledGroup[] {
+  const held = new Map(groups.map((group) => [roomIdOf(group), group.items]))
+  const walk = rooms.map((room) => ({
+    room: { id: room.id, name: room.name, space_slug: room.space_slug, archived_at: room.archived_at },
+    items: held.get(room.id) ?? [],
+  }))
+  const wholeHouse = groups.find((group) => group.room === null)
+  return wholeHouse ? [...walk, wholeHouse] : walk
+}
 
 export interface InstalledTotals {
   active: number
@@ -140,23 +120,29 @@ export interface InstalledTotals {
   removed: number
 }
 
-/**
- * The three figures the toolbar, the tab and the strip read.
- *
- * The handoff calls these supplied, and in a system with a jobs module they
- * would be: the server would answer with them after writing the change. There
- * is no such figure on this API, so they are summed off the record the screen
- * is holding — which also keeps a stepper's answer and the toolbar's total from
- * disagreeing while he is looking at both.
- */
-export function installedTotals(rooms: readonly InstalledRoom[]): InstalledTotals {
+/** The toolbar's three figures. The house has no served total. */
+export function installedTotals(groups: readonly ApiInstalledGroup[]): InstalledTotals {
   const totals = { active: 0, faulty: 0, removed: 0 }
-  for (const room of rooms) {
-    for (const device of room.devices) {
-      totals.active += device.active
-      totals.faulty += device.faulty
-      totals.removed += device.removed
+  for (const group of groups) {
+    for (const line of group.items) {
+      totals.active += line.on_wall
+      totals.faulty += line.faulty
+      totals.removed += line.removed
     }
   }
   return totals
+}
+
+/** Units on the wall — what every tab bar's `Installed · n` says. */
+export const installedUnits = (groups: readonly ApiInstalledGroup[]) =>
+  groups.reduce((total, group) => total + roomOnWall(group), 0)
+
+/** `14 Aug` — when a job last wrote this record, or null when none has. */
+export function lastJobDate(groups: readonly ApiInstalledGroup[]): string | null {
+  const stamps = groups
+    .flatMap((group) => group.items.flatMap((line) => line.rows))
+    .filter((row) => row.job_id !== null)
+    .map((row) => row.installed_at ?? row.updated_at)
+  if (stamps.length === 0) return null
+  return formatShortDate(stamps.reduce((latest, at) => (at > latest ? at : latest)))
 }

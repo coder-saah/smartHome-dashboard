@@ -12,7 +12,13 @@ import {
   removedToggle,
   writtenByJobs,
 } from '@/data/installedCopy'
-import type { BeforeYouTouch, InstalledRoom, InstalledTotals } from '@/types/installed'
+import type { ApiInstalledGroup } from '@/types/api'
+import {
+  roomIdOf,
+  roomNameOf,
+  type BeforeYouTouch,
+  type InstalledTotals,
+} from '@/types/installed'
 
 /**
  * C1 — what is installed, read before touching a switch.
@@ -29,7 +35,7 @@ import type { BeforeYouTouch, InstalledRoom, InstalledTotals } from '@/types/ins
 const props = defineProps<{
   customerId: number
   houseId: number
-  rooms: readonly InstalledRoom[]
+  rooms: readonly ApiInstalledGroup[]
   totals: InstalledTotals
   facts: BeforeYouTouch
   /** Null until a job has written anything here. */
@@ -41,8 +47,6 @@ const props = defineProps<{
 
 defineEmits<{ toggleRemoved: []; correct: [roomId: number] }>()
 
-/** The whole-house group has no room to correct, so it is not a door. */
-const roomDoor = (id: number | null) => id
 
 /**
  * Where the footer's `Correct by hand` goes. The first room of the walk, which
@@ -50,7 +54,7 @@ const roomDoor = (id: number | null) => id
  * no room of it to correct.
  */
 const firstRoom = computed(
-  () => props.rooms.find((room) => room.id !== null)?.id ?? null,
+  () => props.rooms.find((room) => room.room !== null)?.room?.id ?? null,
 )
 </script>
 
@@ -86,13 +90,13 @@ const firstRoom = computed(
 
     <RoomsSkeleton v-else-if="loading" size="phone" :rows="5" />
 
-    <template v-for="room in rooms" v-else :key="room.id ?? 'whole-house'">
+    <template v-for="room in rooms" v-else :key="roomIdOf(room) ?? 'whole-house'">
       <button
-        v-if="roomDoor(room.id) !== null"
+        v-if="room.room !== null"
         type="button"
         class="room-door"
-        :aria-label="`Correct ${room.name} by hand`"
-        @click="$emit('correct', room.id as number)"
+        :aria-label="`Correct ${roomNameOf(room)} by hand`"
+        @click="$emit('correct', room.room.id)"
       >
         <InstalledPhoneRoom :room="room" :show-removed="showRemoved" />
       </button>

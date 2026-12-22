@@ -4,7 +4,17 @@ import { SText } from '@/components/atoms'
 import InstalledFault from '@/components/house/InstalledFault.vue'
 import { NOTHING_INSTALLED } from '@/data/installedCopy'
 import { spaceLabel } from '@/types/houseVisit'
-import { isRemovedOnly, roomHasFault, roomIsEmpty, type InstalledRoom } from '@/types/installed'
+import type { ApiInstalledGroup } from '@/types/api'
+import {
+  faultNote,
+  faultPill,
+  isRemovedOnly,
+  lineName,
+  removedNote,
+  roomHasFault,
+  roomIsEmpty,
+  roomNameOf,
+} from '@/types/installed'
 
 /**
  * One room of the record, read standing in a doorway.
@@ -21,13 +31,13 @@ import { isRemovedOnly, roomHasFault, roomIsEmpty, type InstalledRoom } from '@/
  * for. Keeping them here rather than in a list of their own is what makes
  * "there used to be a 10A plug in the master" answerable at the plug socket.
  */
-const props = defineProps<{ room: InstalledRoom; showRemoved: boolean }>()
+const props = defineProps<{ room: ApiInstalledGroup; showRemoved: boolean }>()
 
 const faulted = computed(() => roomHasFault(props.room))
 const empty = computed(() => roomIsEmpty(props.room))
 
-const present = computed(() => props.room.devices.filter((device) => !isRemovedOnly(device)))
-const removed = computed(() => props.room.devices.filter(isRemovedOnly))
+const present = computed(() => props.room.items.filter((device) => !isRemovedOnly(device)))
+const removed = computed(() => props.room.items.filter(isRemovedOnly))
 
 /**
  * `2×` — the count is what the line is about, so it is mono and it leads.
@@ -36,17 +46,17 @@ const removed = computed(() => props.room.devices.filter(isRemovedOnly))
  * folded back into this one: the reference's master bulb reads `2×` beside a
  * pill saying one of them is faulty, and the room above it totals 4.
  */
-const times = (device: { active: number }) => `${device.active}×`
+const times = (device: { on_wall: number }) => `${device.on_wall}×`
 </script>
 
 <template>
   <section class="room" :class="{ 'room--fault': faulted }">
     <div class="head">
       <SText type="screen-title" as="h3" :color="empty ? 'fg-2' : undefined">
-        {{ room.name }}
+        {{ roomNameOf(room) }}
       </SText>
-      <SText v-if="room.type" type="cell-meta" color="fg-2-soft">
-        {{ spaceLabel(room.type) }}
+      <SText v-if="room.room" type="cell-meta" color="fg-2-soft">
+        {{ spaceLabel(room.room.space_slug) }}
       </SText>
     </div>
 
@@ -54,21 +64,21 @@ const times = (device: { active: number }) => `${device.active}×`
       {{ NOTHING_INSTALLED }}
     </SText>
 
-    <div v-for="device in present" :key="device.id" class="line">
+    <div v-for="device in present" :key="device.item_id" class="line">
       <span class="times">{{ times(device) }}</span>
       <span class="what">
-        <span class="name">{{ device.name }}</span>
-        <InstalledFault :pill="device.faultPill" :note="device.faultNote" size="phone" />
+        <span class="name">{{ lineName(device) }}</span>
+        <InstalledFault :pill="faultPill(device)" :note="faultNote(device)" size="phone" />
       </span>
     </div>
 
     <template v-if="showRemoved">
-      <div v-for="device in removed" :key="device.id" class="line line--removed">
+      <div v-for="device in removed" :key="device.item_id" class="line line--removed">
         <span class="times">{{ device.removed }}×</span>
         <span class="what">
-          <span class="name">{{ device.name }}</span>
-          <SText v-if="device.removedNote" type="cell-meta" color="fg-3">
-            {{ device.removedNote }}
+          <span class="name">{{ lineName(device) }}</span>
+          <SText v-if="removedNote(device)" type="cell-meta" color="fg-3">
+            {{ removedNote(device) }}
           </SText>
         </span>
       </div>

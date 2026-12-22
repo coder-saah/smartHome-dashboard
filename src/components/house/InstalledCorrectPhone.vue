@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { SCombobox, SText } from '@/components/atoms'
+import { computed, ref } from 'vue'
+import { SCombobox, SSelect, SText } from '@/components/atoms'
 import CountStepper from '@/components/house/CountStepper.vue'
 import {
   CANCEL,
@@ -13,7 +13,15 @@ import {
   EXPLAINER_BEFORE,
   EXPLAINER_TAG,
 } from '@/data/installedCopy'
-import type { CountField, InstalledRoom } from '@/types/installed'
+import type { ApiInstalledGroup } from '@/types/api'
+import {
+  lineKey,
+  lineName,
+  roomIdOf,
+  roomNameOf,
+  shownCount,
+  type CountField,
+} from '@/types/installed'
 
 /**
  * C2 — correcting one room's counts by hand, on the phone.
@@ -31,7 +39,9 @@ import type { CountField, InstalledRoom } from '@/types/installed'
  * four characters and opens when it is the one being corrected.
  */
 const props = defineProps<{
-  room: InstalledRoom
+  room: ApiInstalledGroup
+  /** Every room of the house, for moving a line out of this one. */
+  rooms: readonly ApiInstalledGroup[]
   /**
    * Whether a step can be made at all. The API cannot empty a row or put one
    * back to `active`, so the last unit of a status has nowhere to go — the `−`
@@ -52,11 +62,23 @@ const emit = defineEmits<{
   done: []
   step: [deviceId: string, field: CountField, by: number]
   add: [roomId: number | null, itemId: number]
+  move: [deviceId: string, roomId: number]
 }>()
+
+const roomId = computed(() => roomIdOf(props.room))
+const keyOf = (itemId: number) => lineKey(roomId.value, itemId)
+
+const moveTo = computed(() =>
+  props.rooms.flatMap((other) =>
+    other.room && other.room.id !== roomId.value
+      ? [{ label: other.room.name, value: String(other.room.id) }]
+      : [],
+  ),
+)
 
 /** Picking one puts it on this room's wall and empties the field for the next. */
 function pick(itemId: number | string) {
-  if (typeof itemId === 'number') emit('add', props.room.id, itemId)
+  if (typeof itemId === 'number') emit('add', roomId.value, itemId)
 }
 
 /** Which row is open. One, because three steppers already fill the thumb's reach. */
@@ -70,7 +92,7 @@ const toggle = (id: string) => (open.value = open.value === id ? null : id)
     <div class="bar">
       <button type="button" class="bar-action" @click="$emit('cancel')">{{ CANCEL }}</button>
       <SText type="screen-title" as="h1" color="inverse">
-        {{ correctingTitle(room.name) }}
+        {{ correctingTitle(roomNameOf(room)) }}
       </SText>
       <button
         type="button"
@@ -87,20 +109,20 @@ const toggle = (id: string) => (open.value = open.value === id ? null : id)
       {{ EXPLAINER_BEFORE }} <span class="tag">{{ EXPLAINER_TAG }}</span> {{ EXPLAINER_AFTER }}
     </p>
 
-    <div v-for="device in room.devices" :key="device.id" class="device">
+    <div v-for="device in room.items" :key="device.item_id" class="device">
       <button
         type="button"
         class="device-head"
-        :aria-expanded="open === device.id"
-        @click="toggle(device.id)"
+        :aria-expanded="open === keyOf(device.item_id)"
+        @click="toggle(keyOf(device.item_id))"
       >
-        <SText type="list-title">{{ device.name }}</SText>
-        <SText v-if="open !== device.id" type="list-meta">
-          {{ device.active }} active
+        <SText type="list-title">{{ lineName(device) }}</SText>
+        <SText v-if="open !== keyOf(device.item_id)" type="list-meta">
+          {{ device.on_wall }} active
         </SText>
       </button>
 
-      <div v-if="open === device.id" class="counts">
+      <div v-if="open === keyOf(device.item_id)" class="counts">
         <div
           v-for="field in ((['active', 'faulty', 'removed']) as CountField[])"
           :key="field"
@@ -113,15 +135,23 @@ const toggle = (id: string) => (open.value = open.value === id ? null : id)
             {{ COUNT_LABELS[field] }}
           </SText>
           <CountStepper
-            :model-value="device[field]"
-            :label="`${COUNT_LABELS[field]}, ${device.name}`"
+            :model-value="shownCount(device, field)"
+            :label="`${COUNT_LABELS[field]}, ${lineName(device)}`"
             :tone="field === 'faulty' ? 'risk' : field === 'removed' ? 'muted' : 'plain'"
             size="phone"
-            :can-down="props.canStep(device.id, field, -1)"
-            :can-up="props.canStep(device.id, field, 1)"
-            @step="$emit('step', device.id, field, $event)"
+            :can-down="props.canStep(keyOf(device.item_id), field, -1)"
+            :can-up="props.canStep(keyOf(device.item_id), field, 1)"
+            @step="$emit('step', keyOf(device.item_id), field, $event)"
           />
         </div>
+        <SSelect
+          v-if="moveTo.length > 0"
+          :options="[...moveTo]"
+          placeholder="Move to another room…"
+          size="lg"
+          :aria-label="`Move ${lineName(device)} to another room`"
+          @update:model-value="$emit('move', keyOf(device.item_id), Number($event))"
+        />
       </div>
     </div>
 

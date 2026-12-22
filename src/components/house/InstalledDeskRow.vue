@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { SText } from '@/components/atoms'
+import { SSelect, SText } from '@/components/atoms'
 import CountStepper from '@/components/house/CountStepper.vue'
 import InstalledFault from '@/components/house/InstalledFault.vue'
 import WrittenByChip from '@/components/house/WrittenByChip.vue'
 import { COUNT_LABELS } from '@/data/installedCopy'
-import { isRemovedOnly, type CountField, type InstalledDevice } from '@/types/installed'
+import type { ApiInstalledLine } from '@/types/api'
+import {
+  faultNote,
+  faultPill,
+  isRemovedOnly,
+  lineName,
+  removedNote,
+  writtenBy,
+  writtenOn,
+  type CountField,
+} from '@/types/installed'
 
 /**
  * One device line, in both of the table's modes.
@@ -22,8 +32,12 @@ import { isRemovedOnly, type CountField, type InstalledDevice } from '@/types/in
  * from nothing often enough that a dash is the honest resting state.
  */
 const props = defineProps<{
-  device: InstalledDevice
+  device: ApiInstalledLine
+  /** The line's key, as `canStep` knows it. */
+  lineId: string
   correcting: boolean
+  /** The other rooms of the house, for moving this line. */
+  moveTo: readonly { label: string; value: string }[]
   /**
    * Whether a step can be made at all. The API cannot empty a row or put one
    * back to `active`, so the last unit of a status has nowhere to go — the `−`
@@ -33,60 +47,70 @@ const props = defineProps<{
   canStep: (deviceId: string, field: CountField, by: number) => boolean
 }>()
 
-defineEmits<{ step: [field: CountField, by: number] }>()
+defineEmits<{ step: [field: CountField, by: number]; move: [roomId: number] }>()
 
 /** A line nobody has any of any more. Struck through, and quiet. */
 const gone = computed(() => isRemovedOnly(props.device))
+const name = computed(() => lineName(props.device))
 </script>
 
 <template>
   <div class="row">
     <div class="what">
       <SText type="cell" :color="gone ? 'micro' : undefined" :class="{ gone }">
-        {{ device.name }}
+        {{ name }}
       </SText>
-      <InstalledFault :pill="device.faultPill" :note="device.faultNote" />
-      <SText v-if="gone && device.removedNote" type="cell-meta" color="micro">
-        {{ device.removedNote }}
+      <InstalledFault :pill="faultPill(device)" :note="faultNote(device)" />
+      <SText v-if="gone && removedNote(device)" type="cell-meta" color="micro">
+        {{ removedNote(device) }}
       </SText>
+      <SSelect
+        v-if="correcting && moveTo.length > 0"
+        :options="[...moveTo]"
+        placeholder="Move to…"
+        variant="chip"
+        :aria-label="`Move ${name} to another room`"
+        class="move"
+        @update:model-value="$emit('move', Number($event))"
+      />
     </div>
 
     <template v-if="correcting">
       <CountStepper
-        :model-value="device.active"
-        :label="`${COUNT_LABELS.active}, ${device.name}`"
-        :can-down="props.canStep(device.id, 'active', -1)"
-        :can-up="props.canStep(device.id, 'active', 1)"
+        :model-value="device.on_wall"
+        :label="`${COUNT_LABELS.active}, ${name}`"
+        :can-down="props.canStep(lineId, 'active', -1)"
+        :can-up="props.canStep(lineId, 'active', 1)"
         @step="$emit('step', 'active', $event)"
       />
       <CountStepper
         :model-value="device.faulty"
-        :label="`${COUNT_LABELS.faulty}, ${device.name}`"
+        :label="`${COUNT_LABELS.faulty}, ${name}`"
         tone="risk"
-        :can-down="props.canStep(device.id, 'faulty', -1)"
-        :can-up="props.canStep(device.id, 'faulty', 1)"
+        :can-down="props.canStep(lineId, 'faulty', -1)"
+        :can-up="props.canStep(lineId, 'faulty', 1)"
         @step="$emit('step', 'faulty', $event)"
       />
       <CountStepper
         :model-value="device.removed"
-        :label="`${COUNT_LABELS.removed}, ${device.name}`"
+        :label="`${COUNT_LABELS.removed}, ${name}`"
         tone="muted"
         dash-at-zero
-        :can-down="props.canStep(device.id, 'removed', -1)"
-        :can-up="props.canStep(device.id, 'removed', 1)"
+        :can-down="props.canStep(lineId, 'removed', -1)"
+        :can-up="props.canStep(lineId, 'removed', 1)"
         @step="$emit('step', 'removed', $event)"
       />
     </template>
 
     <template v-else>
-      <span class="count count--active">{{ device.active }}</span>
+      <span class="count count--active">{{ device.on_wall }}</span>
       <span v-if="device.faulty > 0" class="count count--faulty">{{ device.faulty }}</span>
       <span v-else class="count count--none">—</span>
       <span v-if="device.removed > 0" class="count count--removed">{{ device.removed }}</span>
       <span v-else class="count count--nil">—</span>
     </template>
 
-    <WrittenByChip :source="device.source" :date="device.sourceDate" />
+    <WrittenByChip :source="writtenBy(device)" :date="writtenOn(device)" />
   </div>
 </template>
 
@@ -111,6 +135,10 @@ const gone = computed(() => isRemovedOnly(props.device))
   gap: 3px;
   min-width: 0;
   padding-left: 14px;
+}
+
+.move {
+  align-self: flex-start;
 }
 
 .gone {

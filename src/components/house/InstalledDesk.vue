@@ -14,12 +14,8 @@ import {
   INSTALLED_FOOTER_LEGEND,
   removedToggle,
 } from '@/data/installedCopy'
-import type {
-  BeforeYouTouch,
-  CountField,
-  InstalledRoom,
-  InstalledTotals,
-} from '@/types/installed'
+import type { ApiInstalledGroup } from '@/types/api'
+import { roomIdOf, type BeforeYouTouch, type CountField, type InstalledTotals } from '@/types/installed'
 
 /**
  * C3 — the whole house as one table, read like a stock sheet.
@@ -37,7 +33,7 @@ import type {
 defineProps<{
   customerId: number
   houseId: number
-  rooms: readonly InstalledRoom[]
+  rooms: readonly ApiInstalledGroup[]
   totals: InstalledTotals
   facts: BeforeYouTouch
   showRemoved: boolean
@@ -65,6 +61,7 @@ defineEmits<{
   done: []
   step: [deviceId: string, field: CountField, by: number]
   add: [roomId: number | null, itemId: number]
+  move: [deviceId: string, roomId: number]
 }>()
 </script>
 
@@ -124,14 +121,16 @@ defineEmits<{
         <InstalledDeskRoom
           v-for="room in rooms"
           v-else"
-          :key="room.id ?? 'whole-house'"
+          :key="roomIdOf(room) ?? 'whole-house'"
           :room="room"
+          :rooms="rooms"
           :show-removed="showRemoved"
           :correcting="correcting"
           :can-step="canStep"
           :catalogue="catalogue"
           @step="(deviceId, field, by) => $emit('step', deviceId, field, by)"
           @add="(roomId, itemId) => $emit('add', roomId, itemId)"
+          @move="(deviceId, roomId) => $emit('move', deviceId, roomId)"
         />
       </div>
 

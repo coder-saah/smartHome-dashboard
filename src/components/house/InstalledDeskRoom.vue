@@ -8,14 +8,17 @@ import {
   NOTHING_INSTALLED,
   NOTHING_INSTALLED_META,
 } from '@/data/installedCopy'
+import type { ApiInstalledGroup } from '@/types/api'
 import { spaceLabel } from '@/types/houseVisit'
 import {
   isRemovedOnly,
-  roomActive,
+  lineKey,
   roomHasFault,
+  roomIdOf,
   roomIsEmpty,
+  roomNameOf,
+  roomOnWall,
   type CountField,
-  type InstalledRoom,
 } from '@/types/installed'
 
 /**
@@ -31,7 +34,9 @@ import {
  * move a count into.
  */
 const props = defineProps<{
-  room: InstalledRoom
+  room: ApiInstalledGroup
+  /** Every room of the house, for the move control. */
+  rooms: readonly ApiInstalledGroup[]
   showRemoved: boolean
   correcting: boolean
   /**
@@ -52,7 +57,20 @@ const props = defineProps<{
 const emit = defineEmits<{
   step: [deviceId: string, field: CountField, by: number]
   add: [roomId: number | null, itemId: number]
+  move: [deviceId: string, roomId: number]
 }>()
+
+const roomId = computed(() => roomIdOf(props.room))
+const name = computed(() => roomNameOf(props.room))
+const keyOf = (itemId: number) => lineKey(roomId.value, itemId)
+
+const moveTo = computed(() =>
+  props.rooms.flatMap((other) =>
+    other.room && other.room.id !== roomId.value
+      ? [{ label: other.room.name, value: String(other.room.id) }]
+      : [],
+  ),
+)
 
 /**
  * Picking an item puts one of it on this room's wall and empties the field for
@@ -60,14 +78,14 @@ const emit = defineEmits<{
  * there is no save button anywhere on this screen.
  */
 function pick(itemId: number | string) {
-  if (typeof itemId === 'number') emit('add', props.room.id, itemId)
+  if (typeof itemId === 'number') emit('add', roomId.value, itemId)
 }
 
 const faulted = computed(() => roomHasFault(props.room))
 const empty = computed(() => roomIsEmpty(props.room))
 
 const devices = computed(() =>
-  props.room.devices.filter(
+  props.room.items.filter(
     (device) => !isRemovedOnly(device) || props.showRemoved || props.correcting,
   ),
 )
@@ -78,15 +96,15 @@ const devices = computed(() =>
  * The whole-house group has no type, so it says only what it holds.
  */
 const meta = computed(() => {
-  const says = empty.value ? NOTHING_INSTALLED_META : activeCount(roomActive(props.room))
-  return props.room.type === null ? says : `${spaceLabel(props.room.type)} · ${says}`
+  const says = empty.value ? NOTHING_INSTALLED_META : activeCount(roomOnWall(props.room))
+  return props.room.room === null ? says : `${spaceLabel(props.room.room.space_slug)} · ${says}`
 })
 </script>
 
 <template>
   <section class="group">
     <div class="head" :class="{ 'head--fault': faulted }">
-      <SText type="pane-title" as="h3">{{ room.name }}</SText>
+      <SText type="pane-title" as="h3">{{ name }}</SText>
       <SText type="cell-meta" color="fg-2-soft">{{ meta }}</SText>
     </div>
 
@@ -96,19 +114,22 @@ const meta = computed(() => {
 
     <InstalledDeskRow
       v-for="device in devices"
-      :key="device.id"
+      :key="keyOf(device.item_id)"
       :device="device"
+      :line-id="keyOf(device.item_id)"
+      :move-to="moveTo"
       :correcting="correcting"
       :can-step="canStep"
-      @step="(field, by) => $emit('step', device.id, field, by)"
+      @step="(field, by) => $emit('step', keyOf(device.item_id), field, by)"
+      @move="$emit('move', keyOf(device.item_id), $event)"
     />
 
     <div v-if="correcting" class="add">
       <SCombobox
         :model-value="undefined"
         :options="[...catalogue]"
-        :placeholder="catalogueSearchDesk(room.name)"
-        :aria-label="`Add to ${room.name} from catalogue`"
+        :placeholder="catalogueSearchDesk(name)"
+        :aria-label="`Add to ${name} from catalogue`"
         size="row"
         dashed
         hide-chevron

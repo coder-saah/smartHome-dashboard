@@ -16,8 +16,12 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnline } from '@/composables/useOnline'
 import { useSaveReporter } from '@/composables/useSaveState'
 import { formatMonthYear } from '@/utils/format'
-import { installedUnits, lastJobDate, toInstalledRooms } from '@/utils/mapper/installedMapper'
-import type { BeforeYouTouch } from '@/types/installed'
+import {
+  installedByRoom,
+  installedUnits,
+  lastJobDate,
+  type BeforeYouTouch,
+} from '@/types/installed'
 import type { HeaderStatus } from '@/types/house'
 
 /**
@@ -34,7 +38,7 @@ import type { HeaderStatus } from '@/types/house'
  * lines a fixer reads first. The rooms are read separately and deliberately:
  * the grouped devices endpoint only answers with rooms that hold something, and
  * an empty room — `Back bedroom · nothing installed` — is the one the design
- * most wants on screen. See `toInstalledRooms` for how the two meet.
+ * most wants on screen. See `installedByRoom` for how the two meet.
  *
  * **Counts only, and never which unit.** Nothing on either frame can express a
  * serial or a position, because the record cannot hold one.
@@ -58,7 +62,7 @@ const customerName = computed(() => customerQuery.data.value?.name ?? 'This cust
 
 /** The walk, with what is on the wall in each room hung off it. */
 const record = computed(() =>
-  toInstalledRooms(roomsQuery.data.value ?? [], installedQuery.data.value ?? []),
+  installedByRoom(roomsQuery.data.value ?? [], installedQuery.data.value ?? []),
 )
 
 const installed = useHouseInstalledEditor(props.houseId)
@@ -96,7 +100,7 @@ const facts = computed<BeforeYouTouch>(() => ({
 
 const summary = computed(() =>
   installedSummary(
-    customerQuery.data.value ? formatMonthYear(customerQuery.data.value.createdAt) : null,
+    customerQuery.data.value ? formatMonthYear(customerQuery.data.value.created_at) : null,
     lastJob.value,
   ),
 )
@@ -229,6 +233,7 @@ const correctRoom = (roomId: number) =>
         @done="correcting = false"
         @step="installed.step"
         @add="installed.addDevice"
+        @move="installed.move"
       />
     </template>
   </AppLayout>
