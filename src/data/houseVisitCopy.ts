@@ -108,3 +108,17 @@ export const NOTHING_INSTALLED = 'Nothing installed yet.'
 export const OPEN_INSTALLED = 'Open installed'
 export const OPEN_MAP = 'Open map'
 export const UNTYPED_ROOM = 'type?'
+
+// --- the phone's read of the house (CUS-15) ---------------------------------
+
+/** What an empty field says, so a gap shows instead of vanishing. */
+export const NOT_RECORDED = 'Not recorded'
+export const PIN_LABEL = 'Map pin'
+export const INTERNET_QUALITY_LABEL = 'Signal'
+export const INTERNET_NOTES_LABEL = 'Note'
+export const INSTALLED_TITLE = { index: '05', title: 'Installed, room by room' } as const
+export const EDIT_HOUSE = 'Edit this house'
+export const RETRY = 'Try again'
+export const HOUSE_FAILED = 'Could not read this house.'
+export const COMPOSITION_FAILED = 'Could not read the room counts.'
+export const INSTALLED_FAILED = 'Could not read what is installed here.'

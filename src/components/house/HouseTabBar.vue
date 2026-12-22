@@ -40,7 +40,12 @@ const installedLabel = computed(() => {
 })
 
 const tabs = computed(() => [
-  { label: 'Visit notes', to: { name: 'house-detail' }, quiet: false },
+  {
+    label: 'Visit notes',
+    // On a phone the bare house address is the read-only screen (CUS-15).
+    to: props.size === 'desk' ? { name: 'house-detail' } : { name: 'house-detail', query: { edit: '1' } },
+    quiet: false,
+  },
   { label: withCount('Rooms', props.roomCount), to: { name: 'house-rooms' }, quiet: false },
   {
     label: installedLabel.value,

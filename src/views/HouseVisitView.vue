@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useCustomer } from '@/api/hooks/customers'
-import { useHouse, useHouseRooms, useInstalledGroups } from '@/api/hooks/houses'
+import {
+  useHouse,
+  useHouseComposition,
+  useHouseRooms,
+  useInstalledGroups,
+} from '@/api/hooks/houses'
 import { SBanner } from '@/components/atoms'
 import AppLayout from '@/components/app/AppLayout.vue'
 import HouseDeskHead from '@/components/house/HouseDeskHead.vue'
+import HouseReadPhone from '@/components/house/HouseReadPhone.vue'
 import HouseTabBar from '@/components/house/HouseTabBar.vue'
 import HouseVisitDesk from '@/components/house/HouseVisitDesk.vue'
 import HouseVisitPhone from '@/components/house/HouseVisitPhone.vue'
@@ -13,7 +19,7 @@ import HouseVisitPhoneHeader from '@/components/house/HouseVisitPhoneHeader.vue'
 import HouseVisitSkeleton from '@/components/house/HouseVisitSkeleton.vue'
 import VisitFooterPhone from '@/components/house/VisitFooterPhone.vue'
 import VisitOfflineNotice from '@/components/house/VisitOfflineNotice.vue'
-import { installedUnits } from '@/types/installed'
+import { installedByRoom, installedUnits } from '@/types/installed'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useOnline } from '@/composables/useOnline'
 import { useSaveReporter } from '@/composables/useSaveState'
@@ -41,6 +47,7 @@ import { useVisitNotes } from '@/composables/useVisitNotes'
 const props = defineProps<{ customerId: number; houseId: number }>()
 
 const router = useRouter()
+const route = useRoute()
 const isPhone = useMediaQuery('(max-width: 899px)')
 const online = useOnline()
 
@@ -48,6 +55,26 @@ const customerQuery = useCustomer(() => props.customerId)
 const houseQuery = useHouse(() => props.houseId)
 const roomsQuery = useHouseRooms(() => props.houseId)
 const installedQuery = useInstalledGroups(() => props.houseId)
+const compositionQuery = useHouseComposition(() => props.houseId)
+
+// CUS-15: a phone opens the house read-only; `?edit` is today's Visit notes form.
+const editing = computed(() => route.query.edit !== undefined)
+
+const installedRooms = computed(() =>
+  installedByRoom(roomsQuery.data.value ?? [], installedQuery.data.value ?? []),
+)
+
+function retryInstalled() {
+  if (roomsQuery.isError.value) void roomsQuery.refetch()
+  if (installedQuery.isError.value) void installedQuery.refetch()
+}
+
+const openEditor = () =>
+  router.push({
+    name: 'house-detail',
+    params: { id: props.customerId, houseId: props.houseId },
+    query: { edit: '1' },
+  })
 
 const customerName = computed(() => customerQuery.data.value?.name ?? 'This customer')
 
@@ -224,8 +251,43 @@ const walkTheRooms = () =>
 
 <template>
   <AppLayout :chrome="!isPhone">
+    <!-- === CUS-15 — the house, read on a phone === -->
+    <template v-if="isPhone && !editing">
+      <HouseVisitPhoneHeader
+        :customer-name="customerName"
+        :back-to="backToCustomer"
+        :saved-label="visit.savedLabel.value"
+        :offline="!online"
+      />
+
+      <VisitOfflineNotice
+        v-if="showOffline"
+        :note-count="visit.pendingNoteCount.value"
+        :room-count="visit.pendingRoomCount.value"
+        :held="visit.queue.value"
+        :reconnected="reconnectedAt !== null"
+        :sent-at="reconnectedAt ?? undefined"
+      />
+
+      <HouseReadPhone
+        :house="houseQuery.data.value"
+        :house-loading="houseQuery.isPending.value"
+        :house-failed="houseQuery.isError.value"
+        :composition="compositionQuery.data.value"
+        :composition-loading="compositionQuery.isPending.value"
+        :composition-failed="compositionQuery.isError.value"
+        :rooms="installedRooms"
+        :installed-loading="roomsQuery.isPending.value || installedQuery.isPending.value"
+        :installed-failed="roomsQuery.isError.value || installedQuery.isError.value"
+        @retry-house="houseQuery.refetch()"
+        @retry-composition="compositionQuery.refetch()"
+        @retry-installed="retryInstalled"
+        @edit="openEditor"
+      />
+    </template>
+
     <!-- === A1 / A2 — the visit === -->
-    <template v-if="isPhone">
+    <template v-else-if="isPhone">
       <HouseVisitPhoneHeader
         :customer-name="customerName"
         :back-to="backToCustomer"
