@@ -9,6 +9,8 @@ const props = defineProps<{
   query: string
   loading: boolean
   sort: CustomerSort
+  /** What an empty filter says when there is no search. */
+  emptyText: string
   /** The session's log state, by row id. */
   logged: Map<number, LoggedContact>
 }>()
@@ -92,6 +94,10 @@ const SKELETON_ROWS = 7
       <SText type="cell" color="fg-2" role="cell">
         Nobody matches "{{ query.trim() }}" — by name or phone, across everyone.
       </SText>
+    </div>
+
+    <div v-else-if="rows.length === 0" class="empty" role="row">
+      <SText type="cell" color="fg-2" role="cell">{{ emptyText }}</SText>
     </div>
 
     <div v-else class="rows" role="rowgroup">

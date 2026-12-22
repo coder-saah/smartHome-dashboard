@@ -9,6 +9,7 @@ const props = defineProps<{
   draft: CustomerDraft
   duplicate: DuplicateMatch | null
   saving?: boolean
+  error?: string
 }>()
 
 defineEmits<{
@@ -38,6 +39,7 @@ const saveable = computed(() => isDraftSaveable(props.draft) && !props.saving)
     </div>
 
     <div class="actions">
+      <SText v-if="error" type="meta" color="risk" role="alert">{{ error }}</SText>
       <SButton
         variant="primary"
         size="phone-cta"

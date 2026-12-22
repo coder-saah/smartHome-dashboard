@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCustomers } from '@/api/hooks/customers'
 import AppLayout from '@/components/app/AppLayout.vue'
@@ -34,9 +35,19 @@ const { draft, duplicate, saving, save, checkDuplicate } = useCustomerDraft(
 
 const cancel = () => router.push({ name: 'customers' })
 
+const saveError = ref('')
+
 async function submit(thenOpenHouse: boolean) {
   if (saving.value) return
-  const id = await save()
+  saveError.value = ''
+  let id: number
+  try {
+    id = await save()
+  } catch (error) {
+    // The draft is untouched, so what he typed stays in the fields.
+    saveError.value = error instanceof Error ? error.message : 'Could not save her.'
+    return
+  }
   await router.push(
     thenOpenHouse ? { name: 'house-new', params: { id } } : { name: 'customers' },
   )
@@ -50,6 +61,7 @@ async function submit(thenOpenHouse: boolean) {
         :draft="draft"
         :duplicate="duplicate"
         :saving="saving"
+        :error="saveError"
         @cancel="cancel"
         @save-and-open-house="submit(true)"
         @save="submit(false)"

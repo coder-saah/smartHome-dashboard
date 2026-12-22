@@ -24,7 +24,7 @@ import {
   CUSTOMER_FILTER_COPY,
   customerFilterDefs,
   DEFAULT_FILTER,
-  DEFAULT_PHONE_FILTER,
+  emptyFilterCopy,
   type LoggedContact,
   type TapKind,
 } from '@/types/customers'
@@ -54,7 +54,7 @@ const list = useCustomerList(
   () => filteredQuery.data.value ?? [],
   () => everyoneQuery.data.value ?? [],
   filters,
-  { initialFilter: isPhone.value ? DEFAULT_PHONE_FILTER : DEFAULT_FILTER },
+  { initialFilter: DEFAULT_FILTER },
 )
 
 const filteredQuery = useCustomers(() => list.filter.value)
@@ -74,7 +74,10 @@ const {
   footerSummary,
   phoneFooter,
   phoneSectionLabel,
+  activeFilter,
 } = list
+
+const emptyText = computed(() => emptyFilterCopy(activeFilter.value))
 
 const loadError = computed(() => filteredQuery.isError.value || everyoneQuery.isError.value)
 
@@ -89,14 +92,25 @@ const { draft, duplicate, saving, save, reset, checkDuplicate } = useCustomerDra
   () => everyoneQuery.data.value ?? [],
 )
 
+const saveError = ref('')
+
 function openDialog() {
   reset()
+  saveError.value = ''
   dialogOpen.value = true
 }
 
 async function submit(thenOpenHouse: boolean) {
   if (saving.value) return
-  const id = await save()
+  saveError.value = ''
+  let id: number
+  try {
+    id = await save()
+  } catch (error) {
+    // The dialog stays open over the draft, so what he typed is kept.
+    saveError.value = error instanceof Error ? error.message : 'Could not save her.'
+    return
+  }
   dialogOpen.value = false
   if (thenOpenHouse) {
     await router.push({ name: 'house-new', params: { id } })
@@ -201,6 +215,7 @@ async function logContact(row: ApiCustomer, kind: TapKind) {
           :query="debouncedQuery.trim()"
           @add-query="addFromQuery"
         />
+        <CustomerPhoneEmpty v-else-if="phoneRows.length === 0" :message="emptyText" />
         <div v-else>
           <CustomerPhoneRow
             v-for="row in phoneRows"
@@ -237,6 +252,7 @@ async function logContact(row: ApiCustomer, kind: TapKind) {
           :query="debouncedQuery"
           :loading="loading"
           :sort="sort"
+          :empty-text="emptyText"
           :logged="logged"
           @sort="toggleSort"
           @open="openCustomer($event.id)"
@@ -253,6 +269,7 @@ async function logContact(row: ApiCustomer, kind: TapKind) {
     :draft="draft"
     :duplicate="duplicate"
     :saving="saving"
+    :error="saveError"
     @save-and-open-house="submit(true)"
     @save="submit(false)"
     @dismiss="dialogOpen = false"

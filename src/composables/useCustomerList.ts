@@ -9,6 +9,7 @@ import {
 import type { ApiCustomer } from '@/types/api'
 import {
   DEFAULT_FILTER,
+  PHONE_ORDER_LABEL,
   isCustomerFilterKey,
   phoneDigits,
   type CustomerFilterDef,
@@ -223,7 +224,7 @@ export function useCustomerList(
   )
 
   const phoneSectionLabel = computed(() =>
-    searching.value ? 'Matches · everyone' : 'Most recent contact first',
+    searching.value ? 'Matches · everyone' : PHONE_ORDER_LABEL[filter.value],
   )
 
   // --- filter and sort controls --------------------------------------------

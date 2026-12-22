@@ -18,8 +18,12 @@ export type CustomerFilterKey = (typeof CUSTOMER_FILTERS)[number]
 /** The four the phone draws, in its own order. */
 export const PHONE_FILTERS = ['everyone', 'enquiries', 'quoted', 'customers'] as const
 
+/** Both devices land on who to chase, longest silence first (CUS-06). */
 export const DEFAULT_FILTER: CustomerFilterKey = 'quoted'
-export const DEFAULT_PHONE_FILTER: CustomerFilterKey = 'everyone'
+
+/** A filter with nobody in it, said rather than left blank. */
+export const emptyFilterCopy = (def: Pick<CustomerFilterDef, 'phoneLabel'> | null) =>
+  def ? `Nobody under "${def.phoneLabel}" right now.` : 'Nobody here right now.'
 
 /** What each filter asks `GET /customers` for. The landing view is the server's own order. */
 export const FILTER_QUERY: Record<CustomerFilterKey, Record<string, string>> = {
@@ -28,6 +32,15 @@ export const FILTER_QUERY: Record<CustomerFilterKey, Record<string, string>> = {
   customers: { status: 'customer', sort: 'name_asc' },
   dormant: { status: 'dormant', include_dormant: 'true', sort: 'name_asc' },
   everyone: { include_dormant: 'true', sort: 'last_contact_desc' },
+}
+
+/** The phone's section label: the order `FILTER_QUERY` asks the server for. */
+export const PHONE_ORDER_LABEL: Record<CustomerFilterKey, string> = {
+  quoted: 'Longest quiet first',
+  enquiries: 'Longest quiet first',
+  customers: 'By name',
+  dormant: 'By name',
+  everyone: 'Most recent contact first',
 }
 
 const FILTER_STATUS: Record<CustomerFilterKey, CustomerStatus | null> = {

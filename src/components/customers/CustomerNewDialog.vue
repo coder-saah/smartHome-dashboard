@@ -9,6 +9,7 @@ const props = defineProps<{
   draft: CustomerDraft
   duplicate: DuplicateMatch | null
   saving?: boolean
+  error?: string
 }>()
 
 const emit = defineEmits<{
@@ -87,6 +88,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         :duplicate="duplicate"
         @open="$emit('openDuplicate', $event)"
       />
+
+      <SText v-if="error" type="meta" color="risk" role="alert">{{ error }}</SText>
 
       <div class="buttons">
         <SButton size="md" :disabled="!saveable" @click="$emit('saveAndOpenHouse')">
