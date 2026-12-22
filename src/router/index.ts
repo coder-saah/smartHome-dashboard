@@ -5,7 +5,7 @@ import CatalogueListView from '@/views/CatalogueListView.vue'
 import CustomerDetailView from '@/views/CustomerDetailView.vue'
 import CustomerListView from '@/views/CustomerListView.vue'
 import CustomerNewView from '@/views/CustomerNewView.vue'
-import CustomerPlaceholderView from '@/views/CustomerPlaceholderView.vue'
+import CustomerReportsView from '@/views/CustomerReportsView.vue'
 import DesignSystemView from '@/views/DesignSystemView.vue'
 import GroupsMarkupView from '@/views/GroupsMarkupView.vue'
 import HouseInstalledCorrectView from '@/views/HouseInstalledCorrectView.vue'
@@ -114,21 +114,19 @@ export const router = createRouter({
       }),
     },
     {
+      // Where people came from, and which houses have poor or no internet.
+      path: '/customers/reports',
+      name: 'customer-reports',
+      meta: { module: 'customers' },
+      component: CustomerReportsView,
+    },
+    {
       // Her customer page — module 5, block F.
       path: '/customers/:id(\\d+)',
       name: 'customer-detail',
       meta: { module: 'customers' },
       component: CustomerDetailView,
       props: (route) => ({ customerId: Number(route.params.id) }),
-    },
-    {
-      // Her house, which is where a phone row lands, and where "Start her house"
-      // goes when she has none to name yet. Out of scope here.
-      path: '/customers/:id(\\d+)/house',
-      name: 'customer-house',
-      meta: { module: 'customers' },
-      component: CustomerPlaceholderView,
-      props: (route) => ({ customerId: Number(route.params.id), destination: 'house' }),
     },
     {
       // A house she is about to have. It has no id yet — `POST
