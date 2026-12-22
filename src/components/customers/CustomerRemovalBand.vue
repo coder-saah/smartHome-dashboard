@@ -4,11 +4,10 @@ import { SText } from '@/components/atoms'
 import CustomerRemovalCard from '@/components/customers/CustomerRemovalCard.vue'
 import {
   anonymiseExit,
-  deleteExit,
+  archiveExit,
   removalBandHeading,
   removalBandSubline,
 } from '@/data/customerRemovalCopy'
-import type { RemovalFigures } from '@/types/customerDetail'
 
 /**
  * The footer band — both exits, side by side, always visible.
@@ -17,15 +16,12 @@ import type { RemovalFigures } from '@/types/customerDetail'
  * the way they are told apart is the Stays column, not the prominence of the
  * button. Amber is on the right card only.
  */
-const props = defineProps<{
-  name: string
-  figures: RemovalFigures
-}>()
+const props = defineProps<{ name: string }>()
 
-defineEmits<{ anonymise: [door: HTMLElement]; delete: [door: HTMLElement] }>()
+defineEmits<{ anonymise: [door: HTMLElement]; archive: [door: HTMLElement] }>()
 
-const left = computed(() => anonymiseExit(props.name, props.figures))
-const right = computed(() => deleteExit(props.figures))
+const left = computed(() => anonymiseExit(props.name))
+const right = computed(() => archiveExit(props.name))
 </script>
 
 <template>
@@ -37,7 +33,7 @@ const right = computed(() => deleteExit(props.figures))
 
     <div class="pair">
       <CustomerRemovalCard :exit="left" tone="neutral" @act="$emit('anonymise', $event)" />
-      <CustomerRemovalCard :exit="right" tone="risk" @act="$emit('delete', $event)" />
+      <CustomerRemovalCard :exit="right" tone="risk" @act="$emit('archive', $event)" />
     </div>
   </section>
 </template>

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { SButton, SText } from '@/components/atoms'
 import { useDialogKeys } from '@/composables/useDialogKeys'
 import { anonymiseBody } from '@/data/customerRemovalCopy'
-import type { RemovalFigures } from '@/types/customerDetail'
 
 /**
  * The exit the screen recommends. It states what is erased, what survives and
@@ -13,14 +12,9 @@ import type { RemovalFigures } from '@/types/customerDetail'
  * Focus opens on "Keep her": the act is the right one and still should not be
  * one keystroke away.
  */
-const props = defineProps<{
-  name: string
-  figures: RemovalFigures
-}>()
+defineProps<{ name: string; saving?: boolean; error?: string }>()
 
 const emit = defineEmits<{ confirm: []; dismiss: [] }>()
-
-const body = computed(() => anonymiseBody(props.figures))
 
 const dialogEl = ref<HTMLDivElement | null>(null)
 const keepButton = ref<InstanceType<typeof SButton> | null>(null)
@@ -45,14 +39,17 @@ useDialogKeys(dialogEl, {
       </SText>
 
       <SText type="cell" color="fg-2" class="body">
-        {{ body.before }}<b class="label">{{ body.label }}</b>{{ body.after }}
+        {{ anonymiseBody }}
       </SText>
+      <SText v-if="error" type="row-meta" color="risk">{{ error }}</SText>
 
       <div class="buttons">
         <SButton ref="keepButton" variant="ghost" size="toolbar" @click="emit('dismiss')">
           Keep her
         </SButton>
-        <SButton size="toolbar" @click="emit('confirm')">Anonymise</SButton>
+        <SButton size="toolbar" :disabled="saving" @click="emit('confirm')">
+          {{ saving ? 'Anonymising…' : 'Anonymise' }}
+        </SButton>
       </div>
     </div>
   </div>
@@ -89,10 +86,6 @@ useDialogKeys(dialogEl, {
 /* Prose, so it takes leading — the fields and buttons around it do not. */
 .body {
   line-height: 1.6;
-}
-
-.label {
-  color: var(--color-fg);
 }
 
 .buttons {

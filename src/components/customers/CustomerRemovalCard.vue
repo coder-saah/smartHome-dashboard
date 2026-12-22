@@ -14,7 +14,7 @@ import type { RemovalExit } from '@/types/customerDetail'
  */
 defineProps<{
   exit: RemovalExit
-  /** `risk` is delete, and delete alone: amber means nothing else on this screen. */
+  /** `risk` is archive, and archive alone: amber means nothing else on this screen. */
   tone: 'neutral' | 'risk'
 }>()
 
