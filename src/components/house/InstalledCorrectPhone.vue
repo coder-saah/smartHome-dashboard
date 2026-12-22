@@ -149,6 +149,7 @@ const toggle = (id: string) => (open.value = open.value === id ? null : id)
           :options="[...moveTo]"
           placeholder="Move to another room…"
           size="lg"
+          class="move"
           :aria-label="`Move ${lineName(device)} to another room`"
           @update:model-value="$emit('move', keyOf(device.item_id), Number($event))"
         />
@@ -296,6 +297,10 @@ const toggle = (id: string) => (open.value = open.value === id ? null : id)
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+.move {
+  grid-column: 1 / -1;
 }
 
 .count {

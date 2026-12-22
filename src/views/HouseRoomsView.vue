@@ -160,6 +160,7 @@ function addCommon(common: CommonRoomName) {
         :type="entry.type.value"
         :guessed="entry.guessed.value"
         :resumed="entry.resumed.value"
+        :composition="compositionQuery.data.value ?? []"
         :loading="loadingRooms"
         :failed="failedRooms"
         @update:text="entry.text.value = $event"

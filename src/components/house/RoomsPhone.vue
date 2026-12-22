@@ -5,8 +5,9 @@ import RoomsEntryDock from '@/components/house/RoomsEntryDock.vue'
 import RoomsInterruption from '@/components/house/RoomsInterruption.vue'
 import RoomsPhoneRow from '@/components/house/RoomsPhoneRow.vue'
 import RoomsSkeleton from '@/components/house/RoomsSkeleton.vue'
-import { SBanner } from '@/components/atoms'
+import { SBanner, SText } from '@/components/atoms'
 import {
+  compositionPhrase,
   RESUME_TITLE,
   resumeCopy,
   untypedCopy,
@@ -33,6 +34,8 @@ defineProps<{
   type: ApiSpaceSlug | null
   guessed: boolean
   resumed: ResumedEntry | null
+  /** `GET /houses/{id}/composition`, as served (CUS-16). */
+  composition: readonly { space_slug: ApiSpaceSlug; count: number }[]
   /** Nothing read yet. The dock below is live throughout either way. */
   loading?: boolean
   /** The read failed. Said where the list would have been, and nowhere else. */
@@ -106,6 +109,10 @@ function undo() {
         />
       </ol>
 
+      <SText v-if="!failed && !loading" type="cell-meta" color="fg-2-soft" class="composition">
+        {{ compositionPhrase(composition) }}
+      </SText>
+
       <!-- It stays until the next add or remove replaces the offer. -->
       <RoomUndoStrip v-if="removedName" :name="removedName" @undo="undo" />
     </div>
@@ -136,6 +143,11 @@ function undo() {
    bottom of the viewport and the list runs behind it. Sticky rather than fixed:
    it is still in the flow, so a short list ends above it instead of under it,
    and the browser lifts it with the keyboard rather than leaving it beneath. */
+.composition {
+  display: block;
+  padding: 12px 16px;
+}
+
 .entry-dock {
   position: sticky;
   bottom: 0;
