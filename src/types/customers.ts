@@ -1,34 +1,44 @@
 /**
  * Module 5, block D — the customer list.
  *
- * Two shapes, deliberately apart. `CustomerRecord` is a customer as the API
- * records one; `CustomerRow` is what the list renders. The second is worked out
- * from the first plus the dormancy rule in `@/utils/mapper/customerMapper`, so
- * every component renders its row as given and holds no threshold of its own.
+ * Rows are `ApiCustomer` as served. What is here is the screen's own state
+ * (filters, sort, drafts) and the words a served value is read in.
  */
 
-/** Fixed vocabulary. These four words, in these spellings. */
-export type CustomerStatus = 'enquiry' | 'quoted' | 'customer' | 'dormant'
+import type { ApiContactKind, ApiCustomer, ApiCustomerStatus } from '@/types/api'
+import { formatMonthYear } from '@/utils/format'
 
-/** D1's six filters, in the order the toolbar draws them. */
-export const CUSTOMER_FILTERS = [
-  'quoted',
-  'enquiries',
-  'customers',
-  'dormant',
-  'ever-quoted',
-  'everyone',
-] as const
+export type CustomerStatus = ApiCustomerStatus
+
+/** The filters, in the order the toolbar draws them. */
+export const CUSTOMER_FILTERS = ['quoted', 'enquiries', 'customers', 'dormant', 'everyone'] as const
 
 export type CustomerFilterKey = (typeof CUSTOMER_FILTERS)[number]
 
-/** The four D2 draws, in its own order. */
+/** The four the phone draws, in its own order. */
 export const PHONE_FILTERS = ['everyone', 'enquiries', 'quoted', 'customers'] as const
 
 export const DEFAULT_FILTER: CustomerFilterKey = 'quoted'
 export const DEFAULT_PHONE_FILTER: CustomerFilterKey = 'everyone'
 
-/** The two columns that are orderings. The other four are not. */
+/** What each filter asks `GET /customers` for. The landing view is the server's own order. */
+export const FILTER_QUERY: Record<CustomerFilterKey, Record<string, string>> = {
+  quoted: { status: 'quoted', sort: 'last_contact_asc' },
+  enquiries: { status: 'enquiry', sort: 'last_contact_asc' },
+  customers: { status: 'customer', sort: 'name_asc' },
+  dormant: { status: 'dormant', include_dormant: 'true', sort: 'name_asc' },
+  everyone: { include_dormant: 'true', sort: 'last_contact_desc' },
+}
+
+const FILTER_STATUS: Record<CustomerFilterKey, CustomerStatus | null> = {
+  quoted: 'quoted',
+  enquiries: 'enquiry',
+  customers: 'customer',
+  dormant: 'dormant',
+  everyone: null,
+}
+
+/** The two columns that are orderings. */
 export type CustomerSortColumn = 'name' | 'quiet'
 export type SortDirection = 'asc' | 'desc'
 
@@ -37,185 +47,77 @@ export interface CustomerSort {
   direction: SortDirection
 }
 
-/**
- * What the data layer answers with after a contact is logged. A dormant
- * customer is no longer dormant once someone has spoken to her; when that
- * happens the row renders this. The UI never decides it.
- */
-export interface CustomerLogResult {
-  status: CustomerStatus
-  stage: string
-  /** The caption under the new chip — `dormant cleared`. */
-  statusCaption: string
-}
-
-/** A customer as the API records one — camelCase, and no judgement applied. */
-export interface CustomerRecord {
-  id: number
-  name: string
-  /** Null for a record taken down without one. */
-  phone: string | null
-  altPhone: string | null
-  /** Null for a record taken down without one. Cleared on anonymise. */
-  email: string | null
-  /** Effective status — `dormant` is evaluated live against the threshold. */
-  status: CustomerStatus
-  storedStatus: CustomerStatus
-  /** ISO date-time of the latest contact-log entry; null when never contacted. */
-  lastContactAt: string | null
-  /** Null when never contacted — the row counts from `createdAt` instead. */
-  daysSinceLastContact: number | null
-  /** Her standing notes — what to remember about her, not what she last said. */
-  notes: string | null
-  /**
-   * When her personal details were erased, or null while she still has them.
-   * Set, `name` is a placeholder and there is no phone, no directions and no
-   * notes left to show — block F's detail screen reads it to know that.
-   */
-  anonymisedAt: string | null
-  createdAt: string
-}
-
-/**
- * `GET /settings/dormancy`. A quoted customer quiet for longer than this reads
- * as dormant. A setting, not a constant — the owner will change it.
- */
-export interface DormancyRule {
-  dormantAfterDays: number
-  defaultDormantAfterDays: number
-}
-
-/**
- * How close to dormant the countdown gets before it reads as risk.
- *
- * TODO(api): this is the one threshold on these screens the owner cannot move.
- * `GET /settings/dormancy` answers `dormant_after_days` and its default and
- * nothing else, so the figure beside it is baked in here. Wants a
- * `soon_within_days` on that payload, after which this constant goes.
- */
-export const SOON_WITHIN_DAYS = 10
-
-export interface CustomerRow {
-  id: number
-  name: string
-  /** Empty for a record with no number; the row renders what it has. */
-  phone: string
-  status: CustomerStatus
-  /** `quoted`, `first contact 5 d ago`, `since Aug 2026`, `dormant since 3 Sep`. */
-  stage: string
-  statusCaption: string | null
-  /** Whole days of silence, rendered as `52 d`. */
-  quietForDays: number
-  /** `null` when no countdown applies to this row. */
-  dormantInDays: number | null
-  /** The quiet-for figure reads as risk, at weight 600. */
-  warn: boolean
-  /** The countdown chip reads as risk. */
-  soon: boolean
-  /**
-   * Her standing notes, as the Notes column. Not the latest contact note —
-   * that is one request per row; see the gap note in the mapper.
-   */
-  notes: string | null
-  /**
-   * Phone only. `null` is "no house yet"; `undefined` is "we did not ask",
-   * which is the case today — never an address, at any viewport.
-   */
-  roomCount?: number | null
-  /** Which filters hold this row. Not a rule the UI knows. */
-  filters: CustomerFilterKey[]
-}
-
 export interface CustomerFilterDef {
   key: CustomerFilterKey
-  /** D1's label; the chip appends the count: `to chase — quoted · 7`. */
   label: string
-  /** D2's label for the same membership — the phone says `quoted`. */
   phoneLabel: string
   /** `null` is "not counted yet": labels go up with the frame, counts follow. */
   count: number | null
   defaultSort: CustomerSort
 }
 
-/**
- * How he reached her, in the order the dialog draws them — the three channels,
- * then the one that is an errand rather than a channel.
- *
- * All but `email` are the wire's own words. The endpoint's `kind` enum has no
- * email, so it is sent as `other` and cannot be told from a real `other` on the
- * way back; delete that mapping when the enum carries `email`.
- */
-export const CONTACT_KINDS = ['call', 'email', 'whatsapp', 'quote_sent'] as const
+/** The three kinds one tap logs. `quote_sent` and `other` are written by other modules. */
+export const TAP_KINDS = ['call', 'whatsapp', 'visit'] as const satisfies readonly ApiContactKind[]
 
-export type ContactKind = (typeof CONTACT_KINDS)[number]
+export type TapKind = (typeof TAP_KINDS)[number]
 
-/** What the select offers and what the logged row reads back. */
-export const CONTACT_KIND_LABEL: Record<ContactKind, string> = {
+/** How each kind reads, on the buttons, the stamp and the history. */
+export const CONTACT_KIND_LABEL: Record<ApiContactKind, string> = {
   call: 'Call',
-  email: 'Email',
-  whatsapp: 'WhatsApp',
+  whatsapp: 'Message',
+  visit: 'Visit',
   quote_sent: 'Quote sent',
+  other: 'Other',
 }
 
-export const CONTACT_KIND_OPTIONS: { label: string; value: ContactKind }[] = CONTACT_KINDS.map(
+export const CONTACT_KIND_OPTIONS: { label: string; value: TapKind }[] = TAP_KINDS.map(
   (value) => ({ label: CONTACT_KIND_LABEL[value], value }),
 )
 
-/** What the dialog collects. A call with nothing said is still a contact. */
+/** What the note dialog collects. */
 export interface ContactLogDraft {
-  kind: ContactKind
+  kind: TapKind
   note: string
 }
 
 export const blankContactLogDraft = (): ContactLogDraft => ({ kind: 'call', note: '' })
 
-/**
- * A contact logged in this session. It lives in the screen, not on the row: the
- * entry was written when he submitted the dialog, and this is what the row
- * shows about it until he leaves the view.
- */
+/** Where a logged contact got to. */
+export type ContactWriteState = 'saving' | 'saved' | 'queued' | 'failed'
+
+/** A contact logged in this session, as its row shows it until he leaves. */
 export interface LoggedContact {
-  /** `14:02` — stamped when the entry was written. */
+  /** `14:02` — stamped at the tap. */
   time: string
-  kind: ContactKind
-  result: CustomerLogResult | null
+  kind: ApiContactKind
+  state: ContactWriteState
+  /** Her status as the write answered it; null until it has. */
+  status: CustomerStatus | null
+  /** `dormant cleared` when the write brought her back. */
+  caption: string | null
 }
 
-/**
- * The two fields that carry a person: what she is called, and how to reach her.
- *
- * Shared by D3's new-customer form and block F's edit form so the two cannot
- * drift apart — the handoff's instruction for the edit form is literally "reuse
- * D3's Name and Phone fields", and this is that reuse made structural.
- */
+/** The two fields that carry a person, shared by the new and edit forms. */
 export interface CustomerIdentityFields {
   name: string
   phone: string
 }
 
 export interface CustomerDraft extends CustomerIdentityFields {
+  alt_phone: string
+  email: string
+  /** How they heard. Free text, offered back from `GET /customers/sources`. */
+  source: string
   asked: string
 }
 
-/**
- * What block F's edit form holds — everything about her that is hers rather than
- * worked out from what she has done. Status is not here: it is moved by quoting
- * and by the calendar, never by typing.
- */
 export interface CustomerEditDraft extends CustomerIdentityFields {
   email: string
   notes: string
 }
 
-/** The fields of the record the edit form may change, as the form holds them. */
-export type EditableCustomer = Pick<CustomerRecord, 'name' | 'phone' | 'email' | 'notes'>
+export type EditableCustomer = Pick<ApiCustomer, 'name' | 'phone' | 'email' | 'notes'>
 
-/**
- * Seeded from the record. `PATCH /customers/{id}` decides which field is
- * required: `name` is not nullable on the wire, so it can be changed but never
- * cleared; `phone`, `email` and `notes` are, so emptying one is a real edit and
- * goes as an explicit `null`.
- */
 export const editDraftFrom = (record: EditableCustomer): CustomerEditDraft => ({
   name: record.name,
   phone: record.phone ?? '',
@@ -223,10 +125,8 @@ export const editDraftFrom = (record: EditableCustomer): CustomerEditDraft => ({
   notes: record.notes ?? '',
 })
 
-/** Her name is the record. A blank one is not an edit, it is a deletion. */
 export const isEditSaveable = (draft: CustomerEditDraft) => draft.name.trim() !== ''
 
-/** Nothing typed differs from what is stored — the save would be a no-op. */
 export const isEditUnchanged = (draft: CustomerEditDraft, record: EditableCustomer) => {
   const same = (typed: string, stored: string | null) => typed.trim() === (stored ?? '')
   return (
@@ -244,16 +144,18 @@ export interface DuplicateMatch {
   phone: string
 }
 
-export const blankCustomerDraft = (name = ''): CustomerDraft => ({ name, phone: '', asked: '' })
+export const blankCustomerDraft = (name = ''): CustomerDraft => ({
+  name,
+  phone: '',
+  alt_phone: '',
+  email: '',
+  source: '',
+  asked: '',
+})
 
-/** Name and phone carry a record; what she asked about is a nicety. */
 export const isDraftSaveable = (draft: CustomerDraft) =>
   draft.name.trim() !== '' && draft.phone.trim() !== ''
 
-/**
- * The status chip's look. `dormant` is dashed because the calendar set it, and
- * dashed on this screen means system-set, never a control.
- */
 export const STATUS_BADGE: Record<
   CustomerStatus,
   'category-outlined' | 'quoted' | 'customer' | 'dormant'
@@ -272,14 +174,39 @@ export const isCustomerFilterKey = (raw: unknown): CustomerFilterKey | null =>
     ? (raw as CustomerFilterKey)
     : null
 
+/** The phrase under Stage. */
+export function stagePhrase(customer: ApiCustomer): string {
+  switch (customer.status) {
+    case 'enquiry': {
+      const days = Math.max(0, Math.floor((Date.now() - Date.parse(customer.created_at)) / 86_400_000))
+      return days === 0 ? 'first contact today' : `first contact ${days} d ago`
+    }
+    case 'quoted':
+      return 'quoted'
+    case 'customer':
+      return `since ${formatMonthYear(customer.created_at)}`
+    case 'dormant':
+      return 'dormant'
+  }
+}
+
+/** The phrase beside her number — `last contact 8 d ago`. */
+export function lastContactPhrase(customer: ApiCustomer): string {
+  const days = customer.days_since_last_contact
+  if (days === null) return 'no contact recorded'
+  return days === 0 ? 'last contact today' : `last contact ${days} d ago`
+}
+
+/** `52 d`, or `—` for someone never contacted. */
+export const quietFor = (customer: ApiCustomer) =>
+  customer.days_since_last_contact === null ? '—' : `${customer.days_since_last_contact} d`
+
 // --- filter copy ------------------------------------------------------------
 
 const FILTER_COPY: Record<
   CustomerFilterKey,
   Pick<CustomerFilterDef, 'label' | 'phoneLabel' | 'defaultSort'>
 > = {
-  // The working views open on the longest silence; the rest are lists to look
-  // someone up in, so they open by name.
   quoted: {
     label: 'to chase — quoted',
     phoneLabel: 'quoted',
@@ -300,11 +227,6 @@ const FILTER_COPY: Record<
     phoneLabel: 'dormant',
     defaultSort: { column: 'name', direction: 'asc' },
   },
-  'ever-quoted': {
-    label: 'ever quoted',
-    phoneLabel: 'ever quoted',
-    defaultSort: { column: 'name', direction: 'asc' },
-  },
   everyone: {
     label: 'everyone',
     phoneLabel: 'everyone',
@@ -312,26 +234,24 @@ const FILTER_COPY: Record<
   },
 }
 
-/** Labels with nothing counted: the chips go up on first paint, before the rows. */
 export const CUSTOMER_FILTER_COPY: readonly CustomerFilterDef[] = CUSTOMER_FILTERS.map((key) => ({
   key,
   ...FILTER_COPY[key],
   count: null,
 }))
 
-/** The same six, carrying counts. `rows` is the whole list, not the filtered one. */
-export const customerFilterDefs = (rows: readonly CustomerRow[]): CustomerFilterDef[] =>
-  CUSTOMER_FILTERS.map((key) => ({
-    key,
-    ...FILTER_COPY[key],
-    count: rows.filter((row) => row.filters.includes(key)).length,
-  }))
+/** The chips with counts, counted over everyone. */
+export const customerFilterDefs = (everyone: readonly ApiCustomer[]): CustomerFilterDef[] =>
+  CUSTOMER_FILTERS.map((key) => {
+    const status = FILTER_STATUS[key]
+    return {
+      key,
+      ...FILTER_COPY[key],
+      count: status === null ? everyone.length : everyone.filter((c) => c.status === status).length,
+    }
+  })
 
-/**
- * The footer's explainer. Until the rule lands the sentence names no figure
- * rather than a stale one.
- */
-export const dormancyExplainer = (rule: DormancyRule | null) =>
-  rule === null
+export const dormancyExplainer = (days: number | null) =>
+  days === null
     ? 'Dormant is set by the calendar, never by hand'
-    : `Dormant is set by the calendar, never by hand — ${rule.dormantAfterDays} quiet days after a quote`
+    : `Dormant is set by the calendar, never by hand — ${days} quiet days after a quote`

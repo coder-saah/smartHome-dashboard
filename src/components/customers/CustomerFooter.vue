@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { SText } from '@/components/atoms'
+import CustomerDormancySetting from './CustomerDormancySetting.vue'
 
-defineProps<{ summary: string; explainer: string }>()
+defineProps<{ summary: string }>()
 </script>
 
 <template>
@@ -9,8 +10,8 @@ defineProps<{ summary: string; explainer: string }>()
     <SText type="cell-meta" color="fg-2-soft" role="status" aria-live="polite">
       {{ summary }}
     </SText>
-    <!-- The owner's own threshold as a sentence; nothing computes with it. -->
-    <SText type="cell-meta" color="fg-2-soft">{{ explainer }}</SText>
+    <!-- The owner's own threshold, changed where it is said. -->
+    <CustomerDormancySetting />
   </div>
 </template>
 

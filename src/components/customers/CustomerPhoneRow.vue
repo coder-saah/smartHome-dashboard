@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { SBadge, SText } from '@/components/atoms'
-import { STATUS_BADGE, type CustomerRow } from '@/types/customers'
+import type { ApiCustomer } from '@/types/api'
+import { STATUS_BADGE } from '@/types/customers'
 import { splitOnMatch } from '@/utils/format'
 
 const props = defineProps<{
-  row: CustomerRow
+  row: ApiCustomer
   query: string
 }>()
 
@@ -13,19 +14,8 @@ defineEmits<{ open: [] }>()
 
 const nameParts = computed(() => splitOnMatch(props.row.name, props.query))
 
-/**
- * Is her house started? Never an address: he is at her gate already. With
- * `undefined` the line is just her number — `no house yet` would be a claim
- * about every customer rather than a fact about this one.
- */
-const metaLine = computed(() => {
-  const { phone, roomCount } = props.row
-  if (roomCount === undefined) return phone
-  const house = roomCount === null ? 'no house yet' : `house · ${roomCount} rooms`
-  return phone ? `${phone} · ${house}` : house
-})
-
-const metaParts = computed(() => splitOnMatch(metaLine.value, props.query))
+/** Her number. Never an address: he is at her gate already. */
+const metaParts = computed(() => splitOnMatch(props.row.phone ?? '', props.query))
 </script>
 
 <template>

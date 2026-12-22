@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { SBadge, SBanner, SText } from '@/components/atoms'
-import type { ContactHistoryEntry } from '@/types/customerDetail'
+import type { ApiContactLogEntry } from '@/types/api'
+import type { StatusChange } from '@/types/customerDetail'
+import { CONTACT_KIND_LABEL } from '@/types/customers'
+import { formatLogDate } from '@/utils/format'
 
 /**
  * One list, newest first, in the order the contact log answered with. Status
@@ -15,7 +18,9 @@ import type { ContactHistoryEntry } from '@/types/customerDetail'
  * history costs the list and nothing else on the screen.
  */
 defineProps<{
-  entries: ContactHistoryEntry[]
+  entries: ApiContactLogEntry[]
+  /** A status change watched happening this visit, drawn dashed on top. */
+  change?: StatusChange | null
   /** Nothing read yet. A revalidation never empties the list already up. */
   loading?: boolean
   /** The read came back other than 2xx. Said here, not as a page banner. */
@@ -46,29 +51,34 @@ const SKELETON_ROWS = 4
       Could not read her contact history.
     </SBanner>
 
-    <SText v-else-if="entries.length === 0" type="cell" color="fg-2" class="empty">
+    <SText v-else-if="entries.length === 0 && !change" type="cell" color="fg-2" class="empty">
       — nothing recorded yet —
     </SText>
 
     <template v-else>
+      <!-- Dashed: the system set this, and no click of his can. -->
+      <div v-if="change" class="entry" :class="{ 'entry--last': entries.length === 0 }">
+        <SText type="list-meta">today</SText>
+        <span class="change">
+          <SBadge variant="draft" size="inline">{{ change.from }} → {{ change.to }}</SBadge>
+          <SText type="cell" color="fg-2">{{ change.caption }}</SText>
+        </span>
+      </div>
+
       <div
         v-for="(entry, index) in entries"
         :key="entry.id"
         class="entry"
         :class="{ 'entry--last': index === entries.length - 1 }"
       >
-        <SText type="list-meta">{{ entry.date }}</SText>
+        <SText type="list-meta">{{ formatLogDate(entry.occurred_at) }}</SText>
 
-        <SText v-if="entry.kind === 'note'" type="cell">{{ entry.text }}</SText>
-
-        <SText v-else-if="entry.kind === 'no-note'" type="cell" color="fg-2">
-          — no note —
-        </SText>
-
-        <!-- Dashed: the system set this, and no click of his can. -->
-        <span v-else class="change">
-          <SBadge variant="draft" size="inline">{{ entry.from }} → {{ entry.to }}</SBadge>
-          <SText v-if="entry.caption" type="cell" color="fg-2">{{ entry.caption }}</SText>
+        <span class="change">
+          <SBadge variant="category-outlined" size="inline">
+            {{ CONTACT_KIND_LABEL[entry.kind] }}
+          </SBadge>
+          <SText v-if="entry.note?.trim()" type="cell">{{ entry.note }}</SText>
+          <SText v-else type="cell" color="fg-2">— no note —</SText>
         </span>
       </div>
     </template>

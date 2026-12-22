@@ -6,13 +6,13 @@ import {
   watch,
   type MaybeRefOrGetter,
 } from 'vue'
+import type { ApiCustomer } from '@/types/api'
 import {
   DEFAULT_FILTER,
   isCustomerFilterKey,
   phoneDigits,
   type CustomerFilterDef,
   type CustomerFilterKey,
-  type CustomerRow,
   type CustomerSort,
   type CustomerSortColumn,
   type LoggedContact,
@@ -33,12 +33,6 @@ const storedFilter = sessionValue<CustomerFilterKey>('customers:filter', isCusto
 const storedQuery = sessionValue<string>('customers:query', isString)
 
 /** `14:02` — the stamp beside the ✓. */
-const CLOCK = new Intl.DateTimeFormat('en-GB', {
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-
 /**
  * How the footer says the active ordering. The handoff names the two a filter
  * opens in; the reversed forms are invented, since a header that reverses has
@@ -51,18 +45,20 @@ const SORT_PHRASE: Record<CustomerSortColumn, Record<'asc' | 'desc', string>> = 
 
 /**
  * Search, filter, sort and the per-row log state. It owns no requests: the view
- * fetches and hands the rows in, so a refetch arrives as new input rather than
- * as a second source of truth.
+ * fetches the active filter's rows from the server, in the server's order, and
+ * everyone for search.
  *
  * It decides nothing about a customer — only which rows are on screen, in what
  * order, and what has been logged since he opened the list.
  */
 export function useCustomerList(
-  rowsSource: MaybeRefOrGetter<CustomerRow[]>,
+  rowsSource: MaybeRefOrGetter<ApiCustomer[]>,
+  everyoneSource: MaybeRefOrGetter<ApiCustomer[]>,
   filtersSource: MaybeRefOrGetter<CustomerFilterDef[]>,
   options: { initialFilter?: CustomerFilterKey } = {},
 ) {
   const rows = computed(() => toValue(rowsSource))
+  const everyone = computed(() => toValue(everyoneSource))
   const filters = computed(() => toValue(filtersSource))
 
   // Restored together, and already debounced: the list he left is on screen on
@@ -95,11 +91,11 @@ export function useCustomerList(
 
   const needleDigits = computed(() => phoneDigits(needle.value))
 
-  const matchesQuery = (row: CustomerRow) => {
+  const matchesQuery = (row: ApiCustomer) => {
     if (!searching.value) return true
     if (row.name.toLowerCase().includes(needle.value)) return true
     // Spaces are how a number is written, not part of it: digits against digits.
-    return needleDigits.value !== '' && phoneDigits(row.phone).includes(needleDigits.value)
+    return needleDigits.value !== '' && phoneDigits(row.phone ?? '').includes(needleDigits.value)
   }
 
   // --- filter and sort ------------------------------------------------------
@@ -114,12 +110,17 @@ export function useCustomerList(
    * and the chips render inactive to say so.
    */
   const matchedRows = computed(() =>
-    searching.value
-      ? rows.value.filter(matchesQuery)
-      : rows.value.filter((row) => row.filters.includes(filter.value)),
+    searching.value ? everyone.value.filter(matchesQuery) : rows.value,
   )
 
   const sort = ref<CustomerSort>({ column: 'quiet', direction: 'desc' })
+
+  const sortIsDefault = computed(() => {
+    const def = activeFilter.value?.defaultSort
+    // Everyone comes most-recent-first for the phone; the desk re-sorts it by name.
+    if (!def || filter.value === 'everyone') return false
+    return def.column === sort.value.column && def.direction === sort.value.direction
+  })
 
   // A filter opens in the ordering it is worked in. Set when the filter changes
   // and when the defs land, so a click on a header holds.
@@ -131,20 +132,22 @@ export function useCustomerList(
     { immediate: true },
   )
 
-  const compareName = (a: CustomerRow, b: CustomerRow, direction: 'asc' | 'desc') =>
+  const compareName = (a: ApiCustomer, b: ApiCustomer, direction: 'asc' | 'desc') =>
     direction === 'asc' ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)
+
+  /** Never contacted is the longest silence there is. */
+  const quiet = (row: ApiCustomer) => row.days_since_last_contact ?? Infinity
 
   const sortedRows = computed(() => {
     const { column, direction } = sort.value
+    // The filter's own ordering is the server's; only a header click re-sorts.
+    if (!searching.value && sortIsDefault.value) return matchedRows.value
     // A copy: sorting `rows` in place would reorder the query cache's array.
     return [...matchedRows.value].sort((a, b) => {
       if (column === 'quiet') {
-        const gap =
-          direction === 'asc'
-            ? a.quietForDays - b.quietForDays
-            : b.quietForDays - a.quietForDays
+        const gap = direction === 'asc' ? quiet(a) - quiet(b) : quiet(b) - quiet(a)
         // A fixed tie-break, so the list does not shuffle between renders.
-        return gap || compareName(a, b, 'asc')
+        return (Number.isNaN(gap) ? 0 : gap) || compareName(a, b, 'asc')
       }
       return compareName(a, b, direction)
     })
@@ -173,7 +176,7 @@ export function useCustomerList(
     )
   })
 
-  /** D2's list: the same search and filter, in the order the data layer gave. */
+  /** D2's list: the same search and filter, in the order the server gave. */
   const phoneRows = computed(() => matchedRows.value)
 
   // --- logging --------------------------------------------------------------
@@ -191,11 +194,11 @@ export function useCustomerList(
    * `today`, and a row that moves takes the next click with it. It stays pinned
    * until he changes filter, search or sort himself.
    */
-  function recordContact(row: CustomerRow, entry: Omit<LoggedContact, 'time'>) {
+  function recordContact(id: number, entry: LoggedContact) {
     if (frozenOrder.value === null) {
       frozenOrder.value = visibleRows.value.map((visible) => visible.id)
     }
-    logged.value.set(row.id, { time: CLOCK.format(new Date()), ...entry })
+    logged.value = new Map(logged.value).set(id, entry)
   }
 
   // --- the strings the footer says -----------------------------------------
@@ -204,7 +207,7 @@ export function useCustomerList(
 
   const footerSummary = computed(() => {
     if (searching.value) {
-      return `${visibleRows.value.length} of ${rows.value.length} match · searching everyone`
+      return `${visibleRows.value.length} of ${everyone.value.length} match · searching everyone`
     }
 
     const label = activeFilter.value?.label ?? ''
@@ -216,7 +219,7 @@ export function useCustomerList(
 
   /** D2's footer. */
   const phoneFooter = computed(
-    () => `${phoneRows.value.length} of ${rows.value.length} · tap to open her house`,
+    () => `${phoneRows.value.length} of ${everyone.value.length} · tap to open her page`,
   )
 
   const phoneSectionLabel = computed(() =>
@@ -263,6 +266,6 @@ export function useCustomerList(
     footerSummary,
     phoneFooter,
     phoneSectionLabel,
-    totalCount: computed(() => rows.value.length),
+    totalCount: computed(() => everyone.value.length),
   }
 }

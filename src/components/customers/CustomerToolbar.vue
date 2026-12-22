@@ -11,7 +11,7 @@ defineProps<{
 
 const query = defineModel<string>('query', { required: true })
 
-defineEmits<{ select: [key: CustomerFilterKey]; newEnquiry: [] }>()
+defineEmits<{ select: [key: CustomerFilterKey]; newEnquiry: []; reports: [] }>()
 
 /** `to chase — quoted · 7`, or the label alone until the counts land. */
 const chipLabel = (filter: CustomerFilterDef) =>
@@ -43,6 +43,7 @@ const chipLabel = (filter: CustomerFilterDef) =>
       </SFilterChip>
     </div>
 
+    <SButton variant="chrome" size="toolbar" @click="$emit('reports')">Sources · internet</SButton>
     <SButton variant="chrome" size="toolbar" @click="$emit('newEnquiry')">New enquiry</SButton>
   </div>
 </template>

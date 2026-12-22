@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { SBadge, SButton, SText } from '@/components/atoms'
+import type { ApiCustomer } from '@/types/api'
 import {
   CONTACT_KIND_LABEL,
+  CONTACT_KIND_OPTIONS,
+  quietFor,
+  stagePhrase,
   STATUS_BADGE,
-  type CustomerRow,
   type LoggedContact,
+  type TapKind,
 } from '@/types/customers'
 import { splitOnMatch } from '@/utils/format'
 
 const props = defineProps<{
-  row: CustomerRow
+  row: ApiCustomer
   query: string
   /** The contact logged against this row in this session, if there is one. */
   logged: LoggedContact | null
@@ -18,20 +22,18 @@ const props = defineProps<{
 
 defineEmits<{
   open: []
-  spoke: []
+  spoke: [kind: TapKind]
 }>()
 
-// Two moments: no `logged` entry, or one — the dialog collects the note before
-// the entry is written, so there is no half-logged row. A different status in
-// the answer is the third thing to render, and nothing here decides it.
-const status = computed(() => props.logged?.result?.status ?? props.row.status)
-const stage = computed(() => props.logged?.result?.stage ?? props.row.stage)
-const statusCaption = computed(
-  () => props.logged?.result?.statusCaption ?? props.row.statusCaption,
-)
+// The status the write answered with, once it has; the row's own until then.
+const status = computed(() => props.logged?.status ?? props.row.status)
+const stage = computed(() => stagePhrase({ ...props.row, status: status.value }))
+const statusCaption = computed(() => props.logged?.caption ?? null)
+
+const STATE_LABEL = { saving: 'saving', saved: 'saved', queued: 'queued', failed: 'not saved' } as const
 
 const nameParts = computed(() => splitOnMatch(props.row.name, props.query))
-const phoneParts = computed(() => splitOnMatch(props.row.phone, props.query))
+const phoneParts = computed(() => splitOnMatch(props.row.phone ?? '', props.query))
 </script>
 
 <template>
@@ -72,21 +74,7 @@ const phoneParts = computed(() => splitOnMatch(props.row.phone, props.query))
         <SText type="cell-prompt" color="action-ink">today</SText>
       </template>
       <template v-else>
-        <SText
-          type="list-figure"
-          :color="row.warn ? 'risk' : undefined"
-          :class="{ 'figure--warn': row.warn }"
-        >
-          {{ row.quietForDays }} d
-        </SText>
-        <!-- Dashed always: the calendar set this and no click of his can. -->
-        <SBadge
-          v-if="row.dormantInDays !== null"
-          :variant="row.soon ? 'missing' : 'dormant'"
-          size="countdown"
-        >
-          dormant in {{ row.dormantInDays }} d
-        </SBadge>
+        <SText type="list-figure">{{ quietFor(row) }}</SText>
       </template>
     </span>
 
@@ -98,13 +86,27 @@ const phoneParts = computed(() => splitOnMatch(props.row.phone, props.query))
       </SText>
     </span>
 
-    <!-- The press opens the dialog; nothing is written here. Clicks in this
-         cell never open her. -->
+    <!-- One tap logs it. Clicks in this cell never open her. -->
     <span class="cell cell--contact" role="cell" @click.stop>
-      <SText v-if="logged" type="list-meta" color="action-ink" class="stamp">
-        ✓ {{ CONTACT_KIND_LABEL[logged.kind] }} · {{ logged.time }}
+      <SText
+        v-if="logged"
+        type="list-meta"
+        :color="logged.state === 'failed' ? 'risk' : 'action-ink'"
+        class="stamp"
+      >
+        ✓ {{ CONTACT_KIND_LABEL[logged.kind] }} · {{ logged.time }} · {{ STATE_LABEL[logged.state] }}
       </SText>
-      <SButton v-else variant="chrome" size="row" @click="$emit('spoke')">Spoke today</SButton>
+      <template v-else>
+        <SButton
+          v-for="option in CONTACT_KIND_OPTIONS"
+          :key="option.value"
+          variant="chrome"
+          size="row"
+          @click="$emit('spoke', option.value)"
+        >
+          {{ option.label }}
+        </SButton>
+      </template>
     </span>
   </div>
 </template>
@@ -160,10 +162,6 @@ const phoneParts = computed(() => splitOnMatch(props.row.phone, props.query))
 }
 
 /* The ink comes from the `color` prop; SText carries no role for the weight. */
-.figure--warn {
-  font-weight: 600;
-}
-
 .pretty {
   text-wrap: pretty;
 }

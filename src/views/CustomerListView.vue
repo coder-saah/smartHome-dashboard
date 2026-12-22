@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { addContactLog } from '@/api/customers'
-import { useCustomers, useDormancyRule } from '@/api/hooks/customers'
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
+import { customerKeys, useCustomers } from '@/api/hooks/customers'
 import { SBanner, SText } from '@/components/atoms'
 import AppLayout from '@/components/app/AppLayout.vue'
 import CustomerFooter from '@/components/customers/CustomerFooter.vue'
-import CustomerContactDialog from '@/components/customers/CustomerContactDialog.vue'
 import CustomerNewDialog from '@/components/customers/CustomerNewDialog.vue'
 import CustomerPhoneEmpty from '@/components/customers/CustomerPhoneEmpty.vue'
 import CustomerPhoneFilters from '@/components/customers/CustomerPhoneFilters.vue'
@@ -14,72 +13,51 @@ import CustomerPhoneFooter from '@/components/customers/CustomerPhoneFooter.vue'
 import CustomerPhoneHeader from '@/components/customers/CustomerPhoneHeader.vue'
 import CustomerPhoneRow from '@/components/customers/CustomerPhoneRow.vue'
 import CustomerPhoneSkeleton from '@/components/customers/CustomerPhoneSkeleton.vue'
-import CustomerRemovedNotice from '@/components/customers/CustomerRemovedNotice.vue'
 import CustomerTable from '@/components/customers/CustomerTable.vue'
 import CustomerToolbar from '@/components/customers/CustomerToolbar.vue'
+import { useContactLog } from '@/composables/useContactLog'
 import { useCustomerDraft } from '@/composables/useCustomerDraft'
 import { useCustomerList } from '@/composables/useCustomerList'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import type { ApiCustomer } from '@/types/api'
 import {
-  blankContactLogDraft,
   CUSTOMER_FILTER_COPY,
   customerFilterDefs,
   DEFAULT_FILTER,
   DEFAULT_PHONE_FILTER,
-  dormancyExplainer,
-  type CustomerRow,
+  type LoggedContact,
+  type TapKind,
 } from '@/types/customers'
-import { toCustomerRows } from '@/utils/mapper/customerMapper'
+import { formatClock } from '@/utils/format'
 
 /**
  * Module 5, block D — the customer list.
  *
- * Below ~900px this is D2, whose job is to find a person and open her house;
- * above, D1, whose job is to decide who to call next and record that he did.
- * They are two designs, not one at two widths: the phone has no chasing
- * columns, no quiet-for figures and no per-row action.
+ * Below ~900px this is D2, whose job is to find a person; above, D1, whose job
+ * is to decide who to call next and record that he did. Each filter's rows are
+ * asked of the server in its own order; everyone is read once more for the
+ * chip counts and for search.
  */
 const isPhone = useMediaQuery('(max-width: 899px)')
 
 const router = useRouter()
-const route = useRoute()
 
-/**
- * Block F's delete sends him back here, and the list is where the confirmation
- * is said — it is the only screen left that could say it. The name rides on the
- * query because the record it belonged to no longer exists to be asked.
- */
-const deletedName = ref(typeof route.query.deleted === 'string' ? route.query.deleted : '')
+const everyoneQuery = useCustomers('everyone')
 
-/** Said once. Dropping the query means a reload does not say it again. */
-function dismissDeleted() {
-  deletedName.value = ''
-  const { deleted: _deleted, ...rest } = route.query
-  router.replace({ query: rest })
-}
-
-// Two calls, two fates: losing the rule costs the countdown and the amber, so
-// the list is never held up waiting for a setting.
-const customersQuery = useCustomers()
-const dormancyQuery = useDormancyRule()
-
-const rule = computed(() => dormancyQuery.data.value ?? null)
-
-/** The one place a judgement is applied. */
-const rows = computed(() => toCustomerRows(customersQuery.data.value ?? [], rule.value))
-
-// Labels go up with the frame; counts are counted off the rows, so a chip
-// cannot say 7 and render six.
 const filters = computed(() =>
-  customersQuery.data.value === undefined
+  everyoneQuery.data.value === undefined
     ? [...CUSTOMER_FILTER_COPY]
-    : customerFilterDefs(rows.value),
+    : customerFilterDefs(everyoneQuery.data.value),
 )
 
-const explainer = computed(() => dormancyExplainer(rule.value))
+const list = useCustomerList(
+  () => filteredQuery.data.value ?? [],
+  () => everyoneQuery.data.value ?? [],
+  filters,
+  { initialFilter: isPhone.value ? DEFAULT_PHONE_FILTER : DEFAULT_FILTER },
+)
 
-/** `isPending` is "nothing cached yet", so a revalidation never re-skeletons. */
-const loading = computed(() => customersQuery.isPending.value)
+const filteredQuery = useCustomers(() => list.filter.value)
 
 const {
   query,
@@ -91,25 +69,24 @@ const {
   toggleSort,
   visibleRows,
   phoneRows,
-  logged,
+  logged: loggedHere,
   recordContact,
   footerSummary,
   phoneFooter,
   phoneSectionLabel,
-} = useCustomerList(rows, filters, {
-  initialFilter: isPhone.value ? DEFAULT_PHONE_FILTER : DEFAULT_FILTER,
-})
+} = list
 
-/**
- * The laptop adds an enquiry in a dialog over the list, so the list he was
- * working stays behind it and the filter and scroll position survive. The phone
- * goes to D3's own screen instead — a modal is not a phone's way in.
- */
+const loadError = computed(() => filteredQuery.isError.value || everyoneQuery.isError.value)
+
+/** `isPending` is "nothing cached yet", so a revalidation never re-skeletons. */
+const loading = computed(() =>
+  searching.value ? everyoneQuery.isPending.value : filteredQuery.isPending.value,
+)
+
+/** The laptop adds an enquiry in a dialog over the list; the phone goes to D3. */
 const dialogOpen = ref(false)
-// The check reads the list already on screen, and only when he leaves the
-// number — see `useCustomerDraft`.
 const { draft, duplicate, saving, save, reset, checkDuplicate } = useCustomerDraft(
-  () => customersQuery.data.value ?? [],
+  () => everyoneQuery.data.value ?? [],
 )
 
 function openDialog() {
@@ -122,11 +99,11 @@ async function submit(thenOpenHouse: boolean) {
   const id = await save()
   dialogOpen.value = false
   if (thenOpenHouse) {
-    await router.push({ name: 'customer-house', params: { id } })
+    await router.push({ name: 'house-new', params: { id } })
     return
   }
-  // Saved and staying: the new row arrives on the next fetch, counts with it.
-  customersQuery.refetch()
+  filteredQuery.refetch()
+  everyoneQuery.refetch()
 }
 
 function openCustomer(id: number) {
@@ -134,56 +111,66 @@ function openCustomer(id: number) {
   router.push({ name: 'customer-detail', params: { id } })
 }
 
-// Where the rows lead — all out of scope for this handoff.
-const openHouse = (row: CustomerRow) =>
-  router.push({ name: 'customer-house', params: { id: row.id } })
+/** The phone row opens her page, which lists her houses. */
+const openFromPhone = (row: ApiCustomer) => openCustomer(row.id)
 
 const newOnPhone = () => router.push({ name: 'customer-new' })
 
-/** The name he could not find is the name he is about to type. */
+const openReports = () => router.push({ name: 'customer-reports' })
+
 const addFromQuery = () =>
   router.push({ name: 'customer-new', query: { name: debouncedQuery.value.trim() } })
 
-/**
- * Logging a contact. The dialog holds what he is about to write, and nothing
- * reaches the API until he submits — so closing it is a real way out, which it
- * has to be: an entry cannot be deleted once written.
- */
-const contactRow = ref<CustomerRow | null>(null)
-const contactDraft = reactive(blankContactLogDraft())
-const contactSaving = ref(false)
+// --- one tap ---------------------------------------------------------------
+
+const contactLog = useContactLog()
+
+/** Queued ones read saved once the queue has sent them. */
+const logged = computed(() => {
+  const shown = new Map<number, LoggedContact>()
+  for (const [id, entry] of loggedHere.value) {
+    shown.set(
+      id,
+      entry.state === 'queued' && !contactLog.pending.value.has(id)
+        ? { ...entry, state: contactLog.failed.value.has(id) ? 'failed' : 'saved' }
+        : entry,
+    )
+  }
+  return shown
+})
+
 const contactError = ref('')
 
-function openContact(row: CustomerRow) {
-  contactDraft.kind = 'call'
-  contactDraft.note = ''
+/**
+ * A logged row stays in view, in place, until he changes filter, search or
+ * sort; only then are the lists read again, so a row that has left the filter
+ * leaves it then.
+ */
+const queryClient = useQueryClient()
+watch([filter, debouncedQuery, sort], () => {
+  if (loggedHere.value.size === 0) return
+  queryClient.invalidateQueries({ queryKey: customerKeys.lists() })
+})
+
+async function logContact(row: ApiCustomer, kind: TapKind) {
   contactError.value = ''
-  contactRow.value = row
-}
-
-function dismissContact() {
-  if (contactSaving.value) return
-  contactRow.value = null
-}
-
-async function submitContact() {
-  const row = contactRow.value
-  if (!row || contactSaving.value) return
-
-  contactSaving.value = true
-  contactError.value = ''
+  const time = formatClock()
+  recordContact(row.id, { time, kind, state: 'saving', status: null, caption: null })
   try {
-    // The row's current status goes with it: only this side knows what she was
-    // before the log, and the answer says what she is after it.
-    const result = await addContactLog(row.id, contactDraft, row.status, rule.value)
-    recordContact(row, { kind: contactDraft.kind, result })
-    contactRow.value = null
+    const result = await contactLog.log(row.id, kind)
+    const after = result?.customer.status ?? null
+    recordContact(row.id, {
+      time,
+      kind,
+      state: result ? 'saved' : 'queued',
+      status: after,
+      caption: row.status === 'dormant' && after !== null && after !== 'dormant' ? 'dormant cleared' : null,
+    })
   } catch (error) {
-    // Held open with what he typed: nothing was recorded, so he can try again.
-    contactError.value =
-      error instanceof Error ? error.message : 'Could not log the contact.'
-  } finally {
-    contactSaving.value = false
+    const next = new Map(loggedHere.value)
+    next.delete(row.id)
+    loggedHere.value = next
+    contactError.value = error instanceof Error ? error.message : 'Could not log the contact.'
   }
 }
 </script>
@@ -201,7 +188,7 @@ async function submitContact() {
         @select="selectFilter"
       />
 
-      <SBanner v-if="customersQuery.isError.value" variant="error">
+      <SBanner v-if="loadError" variant="error">
         Could not load the customer list.
       </SBanner>
 
@@ -220,15 +207,10 @@ async function submitContact() {
             :key="row.id"
             :row="row"
             :query="debouncedQuery"
-            @open="openHouse(row)"
+            @open="openFromPhone(row)"
           />
         </div>
 
-        <CustomerRemovedNotice
-          v-if="deletedName"
-          :name="deletedName"
-          @done="dismissDeleted"
-        />
         <CustomerPhoneFooter :summary="phoneFooter" />
       </template>
     </template>
@@ -242,13 +224,14 @@ async function submitContact() {
         :searching="searching"
         @select="selectFilter"
         @new-enquiry="openDialog"
+        @reports="openReports"
       />
 
-      <SBanner v-if="customersQuery.isError.value" variant="error">
+      <SBanner v-if="loadError" variant="error">
         Could not load the customer list.
       </SBanner>
-
       <template v-else>
+        <SBanner v-if="contactError" variant="error">{{ contactError }}</SBanner>
         <CustomerTable
           :rows="visibleRows"
           :query="debouncedQuery"
@@ -257,28 +240,13 @@ async function submitContact() {
           :logged="logged"
           @sort="toggleSort"
           @open="openCustomer($event.id)"
-          @spoke="openContact"
+          @spoke="logContact"
         />
 
-        <CustomerRemovedNotice
-          v-if="deletedName"
-          :name="deletedName"
-          @done="dismissDeleted"
-        />
-        <CustomerFooter :summary="footerSummary" :explainer="explainer" />
+        <CustomerFooter :summary="footerSummary" />
       </template>
     </template>
   </AppLayout>
-
-  <CustomerContactDialog
-    v-if="contactRow"
-    :row="contactRow"
-    :draft="contactDraft"
-    :saving="contactSaving"
-    :error="contactError"
-    @submit="submitContact"
-    @dismiss="dismissContact"
-  />
 
   <CustomerNewDialog
     v-if="dialogOpen && !isPhone"

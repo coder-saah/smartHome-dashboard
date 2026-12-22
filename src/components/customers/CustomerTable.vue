@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import { SText } from '@/components/atoms'
 import CustomerTableRow from './CustomerTableRow.vue'
-import type {
-  CustomerRow,
-  CustomerSort,
-  CustomerSortColumn,
-  LoggedContact,
-} from '@/types/customers'
+import type { ApiCustomer } from '@/types/api'
+import type { CustomerSort, CustomerSortColumn, LoggedContact, TapKind } from '@/types/customers'
 
 const props = defineProps<{
-  rows: CustomerRow[]
+  rows: ApiCustomer[]
   query: string
   loading: boolean
   sort: CustomerSort
@@ -19,8 +15,8 @@ const props = defineProps<{
 
 defineEmits<{
   sort: [column: CustomerSortColumn]
-  open: [row: CustomerRow]
-  spoke: [row: CustomerRow]
+  open: [row: ApiCustomer]
+  spoke: [row: ApiCustomer, kind: TapKind]
 }>()
 
 /**
@@ -106,7 +102,7 @@ const SKELETON_ROWS = 7
         :query="query"
         :logged="logged.get(row.id) ?? null"
         @open="$emit('open', row)"
-        @spoke="$emit('spoke', row)"
+        @spoke="$emit('spoke', row, $event)"
       />
     </div>
   </div>

@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { SButton, SSelect, SText, STextarea } from '@/components/atoms'
-import {
-  CONTACT_KIND_OPTIONS,
-  type ContactKind,
-  type ContactLogDraft,
-  type CustomerRow,
-} from '@/types/customers'
+import type { ApiCustomer } from '@/types/api'
+import { CONTACT_KIND_OPTIONS, type ContactLogDraft, type TapKind } from '@/types/customers'
 
 /**
  * What he reached her by, and what she said. The contact is written when this
@@ -14,7 +10,7 @@ import {
  * back, and it is the only one: an entry, once written, cannot be deleted.
  */
 const props = defineProps<{
-  row: CustomerRow
+  row: ApiCustomer
   draft: ContactLogDraft
   saving?: boolean
   /** A write that came back other than 2xx. The dialog stays open holding it. */
@@ -62,7 +58,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
-const setKind = (kind: ContactKind) => (props.draft.kind = kind)
+const setKind = (kind: TapKind) => (props.draft.kind = kind)
 const setNote = (note: string) => (props.draft.note = note)
 </script>
 
