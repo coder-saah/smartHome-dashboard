@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import { anonymiseCustomer, archiveCustomer, updateCustomer } from '@/api/customers'
@@ -69,6 +69,15 @@ const notes = computed(() => record.value?.notes ?? '')
 
 const contactLog = useContactLog()
 
+// Anonymising takes her words with it, including any the server refuses after.
+watch(
+  [anonymised, contactLog.unsaved],
+  ([gone]) => {
+    if (gone) contactLog.forget(props.customerId)
+  },
+  { immediate: true },
+)
+
 /** The contact logged in this visit. Queued ones read saved once the queue empties. */
 const loggedHere = ref<LoggedContact | null>(null)
 const logged = computed<LoggedContact | null>(() => {
@@ -77,6 +86,10 @@ const logged = computed<LoggedContact | null>(() => {
   if (contactLog.pending.value.has(props.customerId)) return entry
   return { ...entry, state: contactLog.failed.value.has(props.customerId) ? 'failed' : 'saved' }
 })
+
+const unsaved = computed(() =>
+  contactLog.unsaved.value.filter((entry) => entry.customer_id === props.customerId),
+)
 
 /** A status change the write reported. The contact log has nowhere to record it. */
 const statusChange = ref<StatusChange | null>(null)
@@ -110,17 +123,37 @@ async function logContact(kind: TapKind, note: string | null = null) {
 /** Logging with a note is the dialog: the note goes with the entry. */
 const noteOpen = ref(false)
 const noteDraft = reactive(blankContactLogDraft())
+const noteSaving = ref(false)
+const noteError = ref('')
 
 function openNote() {
   noteDraft.kind = 'call'
   noteDraft.note = ''
   contactError.value = ''
+  noteError.value = ''
   noteOpen.value = true
 }
 
+// Open until the write lands or queues; a refusal is said in the dialog over the kept text.
 async function submitNote() {
+  if (noteSaving.value) return
+  noteSaving.value = true
+  noteError.value = ''
+  try {
+    await logContact(noteDraft.kind, noteDraft.note.trim() || null)
+  } finally {
+    noteSaving.value = false
+  }
+  if (contactError.value) {
+    noteError.value = contactError.value
+    contactError.value = ''
+    return
+  }
   noteOpen.value = false
-  await logContact(noteDraft.kind, noteDraft.note.trim() || null)
+}
+
+function dismissNote() {
+  if (!noteSaving.value) noteOpen.value = false
 }
 
 // --- her name and her number ------------------------------------------------
@@ -288,6 +321,7 @@ const newHouse = () => router.push({ name: 'house-new', params: { id: props.cust
             :change="statusChange"
             :loading="historyQuery.isPending.value"
             :failed="historyQuery.isError.value"
+            :unsaved="unsaved"
           />
 
           <!-- Gone with her name: anonymising clears the contact notes. Shown,
@@ -337,8 +371,10 @@ const newHouse = () => router.push({ name: 'house-new', params: { id: props.cust
     v-if="noteOpen && record"
     :row="record"
     :draft="noteDraft"
+    :saving="noteSaving"
+    :error="noteError"
     @submit="submitNote"
-    @dismiss="noteOpen = false"
+    @dismiss="dismissNote"
   />
 
   <CustomerAnonymiseDialog

@@ -25,6 +25,8 @@ defineProps<{
   loading?: boolean
   /** The read came back other than 2xx. Said here, not as a page banner. */
   failed?: boolean
+  /** Contacts logged on this device that the server refused. Shown in the list, marked, so his words are not lost unseen. */
+  unsaved?: readonly Pick<ApiContactLogEntry, 'kind' | 'note' | 'occurred_at'>[]
 }>()
 
 /** Enough rows to read as a list rather than as one missing thing. */
@@ -51,7 +53,12 @@ const SKELETON_ROWS = 4
       Could not read her contact history.
     </SBanner>
 
-    <SText v-else-if="entries.length === 0 && !change" type="cell" color="fg-2" class="empty">
+    <SText
+      v-else-if="entries.length === 0 && !change && !unsaved?.length"
+      type="cell"
+      color="fg-2"
+      class="empty"
+    >
       — nothing recorded yet —
     </SText>
 
@@ -62,6 +69,22 @@ const SKELETON_ROWS = 4
         <span class="change">
           <SBadge variant="draft" size="inline">{{ change.from }} → {{ change.to }}</SBadge>
           <SText type="cell" color="fg-2">{{ change.caption }}</SText>
+        </span>
+      </div>
+
+      <div
+        v-for="(entry, index) in unsaved"
+        :key="entry.occurred_at"
+        class="entry"
+        :class="{ 'entry--last': entries.length === 0 && index === unsaved!.length - 1 }"
+      >
+        <SText type="list-meta">{{ formatLogDate(entry.occurred_at) }}</SText>
+        <span class="change">
+          <SBadge variant="missing" size="inline">not saved</SBadge>
+          <SBadge variant="category-outlined" size="inline">
+            {{ CONTACT_KIND_LABEL[entry.kind] }}
+          </SBadge>
+          <SText v-if="entry.note?.trim()" type="cell">{{ entry.note }}</SText>
         </span>
       </div>
 

@@ -4,7 +4,7 @@ import { addContactLog } from '@/api/customers'
 import { customerKeys } from '@/api/hooks/customers'
 import { isRetryableError } from '@/api/http'
 import type { ApiContactKind, ApiContactResult } from '@/types/api'
-import { sessionValue, type Validator } from '@/utils/storage'
+import { isRecord, sessionValue, type Validator } from '@/utils/storage'
 
 /** A contact tapped while the write could not land. Sent with its own time. */
 interface QueuedContact {
@@ -37,10 +37,29 @@ const queue = ref<QueuedContact[]>(store.readOr([]))
 /** Queued contacts the server later refused, kept apart so they are never read as saved. */
 const refusedStore = sessionValue<QueuedContact[]>('customers:contact-refused', isQueue)
 const refused = ref<QueuedContact[]>(refusedStore.readOr([]))
+
+const isTimes: Validator<Record<string, string>> = (raw) => {
+  const record = isRecord(raw)
+  return record && Object.values(record).every((time) => typeof time === 'string')
+    ? (record as Record<string, string>)
+    : null
+}
+
+/** When each customer's newest landed contact happened. A refusal older than it is superseded. */
+const landedStore = sessionValue<Record<string, string>>('customers:contact-landed', isTimes)
+const landedAt = ref<Record<string, string>>(landedStore.readOr({}))
 let flushing = false
 let listening = false
 
 const persist = () => store.write(queue.value)
+
+const superseded = (entry: QueuedContact) =>
+  (landedAt.value[entry.customer_id] ?? '') > entry.occurred_at
+
+const setRefused = (next: QueuedContact[]) => {
+  refused.value = next
+  refusedStore.write(next)
+}
 
 /**
  * One tap logs a contact. A write that cannot reach the server is queued on the
@@ -54,7 +73,19 @@ const persist = () => store.write(queue.value)
 export function useContactLog() {
   const queryClient = useQueryClient()
 
-  const landed = (customerId: number) => {
+  // A later contact supersedes her older refusals; one with a note is kept, since its words were never saved.
+  const landed = (entry: QueuedContact) => {
+    const customerId = entry.customer_id
+    if (!superseded(entry)) {
+      landedAt.value = { ...landedAt.value, [customerId]: entry.occurred_at }
+      landedStore.write(landedAt.value)
+    }
+    const kept = refused.value.filter((old) => old.note !== null || !superseded(old))
+    if (kept.length !== refused.value.length) setRefused(kept)
+    refresh(customerId)
+  }
+
+  const refresh = (customerId: number) => {
     queryClient.invalidateQueries({ queryKey: customerKeys.detail(customerId) })
     queryClient.invalidateQueries({ queryKey: customerKeys.contactLogs(customerId) })
   }
@@ -64,18 +95,21 @@ export function useContactLog() {
     flushing = true
     try {
       while (queue.value.length > 0) {
-        const [next, ...rest] = queue.value
+        const next = queue.value[0]
+        let sent = true
         try {
           await addContactLog(next.customer_id, next)
         } catch (error) {
           if (isRetryableError(error)) return
           // Refused for good: set apart so it neither blocks the queue nor reads as saved.
-          refused.value = [...refused.value, next]
-          refusedStore.write(refused.value)
+          sent = false
+          if (next.note !== null || !superseded(next)) setRefused([...refused.value, next])
         }
-        queue.value = rest
+        // By identity: log() may have queued more while the write was out.
+        queue.value = queue.value.filter((entry) => entry !== next)
         persist()
-        landed(next.customer_id)
+        if (sent) landed(next)
+        else refresh(next.customer_id)
       }
     } finally {
       flushing = false
@@ -102,7 +136,7 @@ export function useContactLog() {
     }
     try {
       const result = await addContactLog(customerId, entry)
-      landed(customerId)
+      landed(entry)
       return result
     } catch (error) {
       if (!isRetryableError(error)) throw error
@@ -115,8 +149,22 @@ export function useContactLog() {
   /** Customers with a contact still waiting to be sent. */
   const pending = computed(() => new Set(queue.value.map((entry) => entry.customer_id)))
 
-  /** Customers with a queued contact the server refused. */
-  const failed = computed(() => new Set(refused.value.map((entry) => entry.customer_id)))
+  /** Customers whose newest word is a queued contact the server refused. */
+  const failed = computed(
+    () =>
+      new Set(
+        refused.value.filter((entry) => !superseded(entry)).map((entry) => entry.customer_id),
+      ),
+  )
 
-  return { log, pending, failed }
+  /** Every refused entry still worth showing as not saved. */
+  const unsaved = computed<readonly QueuedContact[]>(() => refused.value)
+
+  /** Her refused entries go, from screen and device: anonymising takes her words with it. */
+  function forget(customerId: number) {
+    const kept = refused.value.filter((entry) => entry.customer_id !== customerId)
+    if (kept.length !== refused.value.length) setRefused(kept)
+  }
+
+  return { log, pending, failed, unsaved, forget }
 }
