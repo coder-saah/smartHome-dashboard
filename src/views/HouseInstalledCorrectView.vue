@@ -3,6 +3,7 @@ import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCatalogueItems } from '@/api/hooks/catalogue'
 import { useHouseRooms, useInstalledGroups } from '@/api/hooks/houses'
+import { SBanner } from '@/components/atoms'
 import AppLayout from '@/components/app/AppLayout.vue'
 import InstalledCorrectPhone from '@/components/house/InstalledCorrectPhone.vue'
 import { useHouseInstalledEditor } from '@/composables/useHouseInstalledEditor'
@@ -82,6 +83,9 @@ watch(
 
 <template>
   <AppLayout :chrome="false">
+    <SBanner v-if="installed.moveError.value" variant="error" class="failure">
+      {{ installed.moveError.value }}
+    </SBanner>
     <InstalledCorrectPhone
       v-if="room && isPhone"
       :room="room"
@@ -96,3 +100,9 @@ watch(
     />
   </AppLayout>
 </template>
+
+<style scoped>
+.failure {
+  margin: 16px;
+}
+</style>

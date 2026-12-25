@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import {
   createDevice,
+  fetchInstalledGroups,
   markDeviceFaulty,
   markDeviceRemoved,
   moveDevice,
@@ -65,6 +66,9 @@ export function useHouseInstalledEditor(houseId: number) {
 
   /** A write was refused, as opposed to never having left the phone. */
   const refused = ref(false)
+
+  /** Why the last move did not happen, said on screen until the next one. */
+  const moveError = ref<string | null>(null)
 
   /** Set while a step is in flight, so two presses cannot race one line. */
   const busy = ref(new Set<string>())
@@ -243,11 +247,32 @@ export function useHouseInstalledEditor(houseId: number) {
     if (!found || found.roomId === toRoomId || busy.value.has(key)) return
 
     busy.value = new Set([...busy.value, key])
+    moveError.value = null
+    const moved: number[] = []
     try {
-      for (const row of found.line.rows) await moveDevice(row.id, toRoomId)
+      for (const row of found.line.rows) {
+        await moveDevice(row.id, toRoomId)
+        moved.push(row.id)
+      }
       refused.value = false
     } catch (error) {
-      refused.value = !isUnreachable(error)
+      const unknown = isUnreachable(error)
+      refused.value = !unknown
+      // One call per row, so a failure part-way would split the line: put back what went.
+      let restored = true
+      for (const id of moved.reverse()) {
+        try {
+          await moveDevice(id, found.roomId)
+        } catch {
+          restored = false
+        }
+      }
+      // A network error or a 5xx may still have moved the row, so only the record can say where it is.
+      const home = unknown ? await allIn(found.line, found.roomId) : restored
+      const name = lineName(found.line)
+      moveError.value = home
+        ? `Could not move ${name}. It is still in its room.`
+        : `Could not move ${name}, and part of it may now be in the other room. Check both rooms.`
     } finally {
       await reread()
       const next = new Set(busy.value)
@@ -256,7 +281,26 @@ export function useHouseInstalledEditor(houseId: number) {
     }
   }
 
+  /** Every row of the line is in `roomId` as the server holds it now. False when that cannot be read. */
+  async function allIn(line: ApiInstalledLine, roomId: number | null) {
+    try {
+      const groups = await queryClient.fetchQuery({
+        queryKey: houseKeys.installed(houseId),
+        queryFn: ({ signal }) => fetchInstalledGroups(houseId, signal),
+        staleTime: 0,
+      })
+      const there = new Set(
+        groups
+          .find((group) => roomIdOf(group) === roomId)
+          ?.items.flatMap((candidate) => candidate.rows.map((row) => row.id)),
+      )
+      return line.rows.every((row) => there.has(row.id))
+    } catch {
+      return false
+    }
+  }
+
   const totals = computed(() => installedTotals(rooms.value))
 
-  return { rooms, totals, refused, busy, seed, step, canStep, addDevice, move }
+  return { rooms, totals, refused, busy, moveError, seed, step, canStep, addDevice, move }
 }

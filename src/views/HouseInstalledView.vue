@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useCatalogueItems } from '@/api/hooks/catalogue'
 import { useCustomer } from '@/api/hooks/customers'
 import { useHouse, useHouseRooms, useInstalledGroups } from '@/api/hooks/houses'
+import { SBanner } from '@/components/atoms'
 import AppLayout from '@/components/app/AppLayout.vue'
 import HouseDeskHead from '@/components/house/HouseDeskHead.vue'
 import HouseTabBar from '@/components/house/HouseTabBar.vue'
@@ -216,6 +217,10 @@ const correctRoom = (roomId: number) =>
         :summary="summary"
       />
 
+      <SBanner v-if="installed.moveError.value" variant="error" class="failure">
+        {{ installed.moveError.value }}
+      </SBanner>
+
       <InstalledDesk
         :customer-id="customerId"
         :house-id="houseId"
@@ -238,3 +243,9 @@ const correctRoom = (roomId: number) =>
     </template>
   </AppLayout>
 </template>
+
+<style scoped>
+.failure {
+  margin: 16px 32px;
+}
+</style>
