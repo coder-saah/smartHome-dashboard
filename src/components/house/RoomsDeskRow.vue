@@ -72,6 +72,10 @@ function commit() {
       <SBadge v-if="room.space_slug === null" variant="incomplete" size="inline">
         {{ UNTYPED_ROOM }}
       </SBadge>
+      <!-- Refused rooms stay held; the reason is said on the room, as what it costs. -->
+      <SText v-if="room.refusal" type="cell-meta" color="risk">
+        not saved · {{ room.refusal }}
+      </SText>
     </div>
 
     <RoomTypeChoice

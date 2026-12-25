@@ -79,10 +79,6 @@ export const fetchComposition = (houseId: number, signal?: AbortSignal) =>
     signal,
   )
 
-/** `POST /houses/{id}/rooms/bulk` — all or nothing; answers with the rooms created, in order. */
-export const createRooms = (houseId: number, rooms: { name: string; space_slug: ApiSpaceSlug }[]) =>
-  apiSend<ApiRoom[]>('POST', `/houses/${houseId}/rooms/bulk`, { rooms })
-
 /** `PATCH /rooms/{id}` — the write both the Visit notes card and block B make. */
 export const updateRoomSpace = (roomId: number, space: ApiSpaceSlug) =>
   apiSend<ApiRoom>('PATCH', `/rooms/${roomId}`, { space_slug: space } satisfies ApiRoomUpdate)

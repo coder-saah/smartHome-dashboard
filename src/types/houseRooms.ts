@@ -27,6 +27,8 @@ export interface Room {
   name: string
   space_slug: ApiSpaceSlug | null
   guessed: boolean
+  /** Why the server refused this held room as it stands. Cleared by a rename or a new type. */
+  refusal?: string
 }
 
 /**

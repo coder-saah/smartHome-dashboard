@@ -87,7 +87,15 @@ watch(
  * A write that was refused is said; one that merely has not left the phone is
  * not an error, and the header is already saying there is no signal.
  */
-watch(rooms.refused, (bad) => (bad ? save.failed() : save.saved()))
+watch(rooms.refused, (bad) => {
+  if (bad) save.failed()
+})
+// Saved is said only when a send lands; clearing a refusal sends nothing by itself.
+watch(rooms.savedAt, () => {
+  if (!rooms.refused.value) save.saved()
+})
+// A refusal restored from the device is said on arrival, not at the next change.
+if (rooms.refused.value) save.failed()
 
 /**
  * `isPending` is "nothing cached yet", so a revalidation never re-skeletons —

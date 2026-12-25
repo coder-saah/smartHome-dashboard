@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
-import { archiveRoom, createRooms, updateRoomName, updateRoomSpace } from '@/api/houses'
+import { archiveRoom, createRoom, updateRoomName, updateRoomSpace } from '@/api/houses'
 import { houseKeys } from '@/api/hooks/houses'
 import { ApiRequestError } from '@/api/http'
 import type { ApiRoom, ApiSpaceSlug } from '@/types/api'
@@ -28,15 +28,23 @@ import {
  *   1. **`guessed` has no column**, so it is remembered on this device.
  *   2. **Unsent rooms are kept on this device** — every one, named, with or
  *      without a type — so losing signal loses nothing he typed. The typed ones
- *      go together through `POST /houses/{id}/rooms/bulk` (all or nothing) as
- *      soon as there is a connection; an untyped one waits for its type, since
- *      the wire requires `space_slug`.
+ *      go one per request as soon as there is a connection, so a refusal belongs
+ *      to the room it names; an untyped one waits for its type, since the wire
+ *      requires `space_slug`. A refused room stays held, with the reason, until
+ *      he renames or re-types it.
  *   3. **`DELETE` archives and nothing un-archives**, so a removal waits as long
  *      as the undo offer does.
  */
 
 /** A room the wire has not seen yet. */
 const isHeld = (room: Room) => room.id < 0
+
+/** Worth sending again: it did not land, or the server may take it later. Any other 4xx refuses the room itself. */
+const isRetryable = (error: unknown) =>
+  !(error instanceof ApiRequestError) ||
+  error.isNetworkFailure ||
+  [401, 408, 429].includes(error.status) ||
+  error.status >= 500
 
 const isIdList: Validator<number[]> = (raw) => {
   if (!Array.isArray(raw)) return null
@@ -64,6 +72,7 @@ const isHeldRooms: Validator<Room[]> = (raw) => {
       name,
       space_slug: slug as ApiSpaceSlug | null,
       guessed: record.guessed === true,
+      refusal: isString(record.refusal) ?? undefined,
     })
   }
   return rooms
@@ -90,6 +99,9 @@ export function useHouseRoomsEditor(houseId: number) {
   const cacheDrop = (id: number) =>
     patchCache((cached) => cached.filter((room) => room.id !== id))
 
+  /** The one removal that can still be taken back. */
+  const undo = ref<RemovedRoom | null>(null)
+
   // Session storage: unfinished work does not outlive the tab it was made in.
   const guessStore = sessionValue<number[]>(`house-room-guesses:${houseId}`, isIdList)
   const guesses = ref(new Set(guessStore.readOr([])))
@@ -97,18 +109,21 @@ export function useHouseRoomsEditor(houseId: number) {
 
   const heldStore = sessionValue<Room[]>(`house-rooms-held:${houseId}`, isHeldRooms)
 
-  /** What is on screen. Seeded by the read; held rooms are restored from the device. */
+  /** What is on screen. Seeded by the read; held rooms, and why any was refused, are restored from the device. */
   const rooms = ref<Room[]>(heldStore.readOr([]))
 
   const persistHeld = () => heldStore.write(rooms.value.filter(isHeld))
 
-  /** The one removal that can still be taken back. */
-  const undo = ref<RemovedRoom | null>(null)
+  /** A rename, re-type or removal of a served room was refused. */
+  const writeRefused = ref(false)
 
   /** A write was refused, as opposed to never having left the phone. */
-  const refused = ref(false)
+  const refused = computed(
+    () => writeRefused.value || rooms.value.some((room) => room.refusal !== undefined),
+  )
 
-  const savedAt = ref<string | null>(null)
+  /** When a write last landed, in epoch millis. */
+  const savedAt = ref<number | null>(null)
 
   /** Ids for rooms the server has not minted one for. Negative, so never a clash. */
   let nextHeldId = Math.min(-1, ...rooms.value.map((room) => room.id - 1))
@@ -119,16 +134,13 @@ export function useHouseRoomsEditor(houseId: number) {
     hour12: false,
   })
 
-  const isUnreachable = (error: unknown) =>
-    error instanceof ApiRequestError ? error.isNetworkFailure || error.status >= 500 : true
-
   function landed() {
-    savedAt.value = CLOCK.format(new Date())
-    refused.value = false
+    savedAt.value = Date.now()
+    writeRefused.value = false
   }
 
   function failed(error: unknown) {
-    refused.value = !isUnreachable(error)
+    writeRefused.value = !isRetryable(error)
   }
 
   // --- the read ---------------------------------------------------------------
@@ -136,7 +148,9 @@ export function useHouseRoomsEditor(houseId: number) {
   /** The rooms as the API holds them, with the ones held here kept after them. */
   function seed(next: readonly ApiRoom[]) {
     const held = rooms.value.filter(isHeld)
-    const fromRecord = next.map((room) => ({
+    // The room on offer to undo is off the screen until undo puts it back, whatever the record says.
+    const offered = undo.value?.room.id
+    const fromRecord = next.filter((room) => room.id !== offered).map((room) => ({
       id: room.id,
       name: room.name,
       space_slug: room.space_slug,
@@ -160,43 +174,65 @@ export function useHouseRoomsEditor(houseId: number) {
 
   let sending = false
 
-  /** Every held room that has a type, in one all-or-nothing request. */
-  async function flush() {
-    const ready = rooms.value.filter((room) => isHeld(room) && room.space_slug !== null)
-    if (sending || ready.length === 0) return
+  const sendable = (room: Room) =>
+    isHeld(room) && room.space_slug !== null && room.refusal === undefined
 
-    sending = true
-    let sent = false
-    try {
-      const created = await createRooms(
-        houseId,
-        ready.map((room) => ({ name: room.name, space_slug: room.space_slug as ApiSpaceSlug })),
-      )
-      cacheUpsert(...created)
+  /** The held room the server answered with an id. Screen, guesses, undo and cache move to it. */
+  function adopt(heldId: number, created: ApiRoom) {
+    if (guesses.value.delete(heldId)) guesses.value.add(created.id)
+    const room = rooms.value.find((candidate) => candidate.id === heldId)
 
-      // He may have renamed or re-typed one while the request was out; what is
-      // on screen is the later word, so only the ids are taken from the answer.
-      const minted = new Map(ready.map((room, index) => [room.id, created[index]?.id]))
-      rooms.value = rooms.value.map((room) => {
-        const id = minted.get(room.id)
-        return id === undefined ? room : { ...room, id }
-      })
-      for (const [heldId, id] of minted) {
-        if (id !== undefined && guesses.value.delete(heldId)) guesses.value.add(id)
+    if (room) {
+      rooms.value = rooms.value.map((r) => (r.id === heldId ? { ...r, id: created.id } : r))
+      // Renamed or re-typed while the request was out: the screen holds the later word, so it follows.
+      cacheUpsert({ ...created, name: room.name, space_slug: room.space_slug ?? created.space_slug })
+      if (room.name !== created.name) updateRoomName(created.id, room.name).then(cacheUpsert, failed)
+      if (room.space_slug && room.space_slug !== created.space_slug) {
+        updateRoomSpace(created.id, room.space_slug).then(cacheUpsert, failed)
       }
-      persistGuesses()
-      persistHeld()
-      landed()
-      sent = true
-    } catch (error) {
-      // Left held on the device; the `online` event or the next add retries.
-      failed(error)
+    } else if (undo.value?.room.id === heldId) {
+      // Removed while the request was out but still on offer: undo puts back the created room.
+      undo.value = { ...undo.value, room: { ...undo.value.room, id: created.id } }
+      cacheUpsert(created)
+    } else {
+      // Removed while the request was out and no longer on offer: it must not come back.
+      guesses.value.delete(created.id)
+      archiveRoom(created.id).then(() => cacheDrop(created.id), failed)
+    }
+    persistGuesses()
+    persistHeld()
+  }
+
+  /** The server refused the room as it was sent. One edited since is not what it refused. */
+  function refuse(heldId: number, sent: { name: string; space_slug: ApiSpaceSlug }, why: string) {
+    const mark = (room: Room) =>
+      room.id === heldId && room.name === sent.name && room.space_slug === sent.space_slug
+        ? { ...room, refusal: why }
+        : room
+    rooms.value = rooms.value.map(mark)
+    if (undo.value) undo.value = { ...undo.value, room: mark(undo.value.room) }
+    persistHeld()
+  }
+
+  /** Every typed, unrefused held room, one request each, so a refusal holds back no other room. */
+  async function flush() {
+    if (sending) return
+    sending = true
+    try {
+      for (let room = rooms.value.find(sendable); room; room = rooms.value.find(sendable)) {
+        const body = { name: room.name, space_slug: room.space_slug as ApiSpaceSlug }
+        try {
+          adopt(room.id, await createRoom(houseId, body.name, body.space_slug))
+          landed()
+        } catch (error) {
+          failed(error)
+          // Left held on the device; the `online` event, the next add or the next edit sends it.
+          if (isRetryable(error)) return
+          refuse(room.id, body, (error as Error).message)
+        }
+      }
     } finally {
       sending = false
-    }
-    // Anything typed while a successful request was out goes next.
-    if (sent && rooms.value.some((room) => isHeld(room) && room.space_slug !== null)) {
-      void flush()
     }
   }
 
@@ -228,11 +264,13 @@ export function useHouseRoomsEditor(houseId: number) {
     const room = rooms.value.find((candidate) => candidate.id === id)
     if (!room || !wanted || wanted === room.name) return
 
-    rooms.value = rooms.value.map((r) => (r.id === id ? { ...r, name: wanted } : r))
+    // A new name is a new request, so whatever was refused about the old one no longer stands.
+    rooms.value = rooms.value.map((r) => (r.id === id ? { ...r, name: wanted, refusal: undefined } : r))
 
     // A held room has no id to PATCH. Its name goes with the create.
     if (isHeld(room)) {
       persistHeld()
+      await flush()
       return
     }
 
@@ -251,7 +289,9 @@ export function useHouseRoomsEditor(houseId: number) {
 
     const slugChanged = room.space_slug !== type
     rooms.value = rooms.value.map((r) =>
-      r.id === id ? { ...r, space_slug: type, guessed: false } : r,
+      r.id !== id
+        ? r
+        : { ...r, space_slug: type, guessed: false, refusal: slugChanged ? undefined : r.refusal },
     )
 
     if (guesses.value.delete(id)) persistGuesses()
@@ -348,7 +388,9 @@ export function useHouseRoomsEditor(houseId: number) {
   const commonNames = computed(() => unusedCommonNames(rooms.value))
   const untyped = computed(() => rooms.value.filter((room) => room.space_slug === null))
 
-  const savedLabel = computed(() => (savedAt.value ? `saved · ${savedAt.value}` : null))
+  const savedLabel = computed(() =>
+    savedAt.value ? `saved · ${CLOCK.format(savedAt.value)}` : null,
+  )
 
   /** Rooms the record does not have yet — queued on this device. */
   const heldCount = computed(() => rooms.value.filter(isHeld).length)
@@ -361,6 +403,7 @@ export function useHouseRoomsEditor(houseId: number) {
     undo,
     heldCount,
     refused,
+    savedAt,
     savedLabel,
     seed,
     add,

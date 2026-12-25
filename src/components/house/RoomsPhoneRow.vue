@@ -23,7 +23,13 @@ defineEmits<{ cycle: []; remove: [] }>()
       String(index).padStart(2, '0')
     }}</SText>
 
-    <SText type="row-name" class="name">{{ room.name }}</SText>
+    <span class="name">
+      <SText type="row-name" class="name-text">{{ room.name }}</SText>
+      <!-- Refused rooms stay held; the reason is said on the room, as what it costs. -->
+      <SText v-if="room.refusal" type="cell-meta" color="risk">
+        not saved · {{ room.refusal }}
+      </SText>
+    </span>
 
     <RoomTypeChip :room="room" size="row" @cycle="$emit('cycle')" />
 
@@ -61,6 +67,12 @@ defineEmits<{ cycle: []; remove: [] }>()
 .name {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.name-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
