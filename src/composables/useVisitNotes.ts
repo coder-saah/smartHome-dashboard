@@ -84,14 +84,37 @@ interface UnsentWork {
   rooms: [number, RoomEdit][]
 }
 
+/** The keys an older build stored a draft under, and the wire names they became. */
+const LEGACY_KEYS: Record<string, NoteField> = {
+  directions: 'landmark_directions',
+  address: 'address_text',
+  access: 'access_notes',
+  wiring: 'wiring_notes',
+  internet: 'internet_quality',
+  internetNote: 'internet_notes',
+}
+
+const fieldName = (key: unknown) =>
+  typeof key === 'string' && key in LEGACY_KEYS ? LEGACY_KEYS[key] : key
+
+/** An unsent draft from before the rename, read under the wire names. The next write stores those. */
+function withWireKeys(record: Record<string, unknown>): Record<string, unknown> {
+  const renamed: Record<string, unknown> = { ...record }
+  for (const [old, wire] of Object.entries(LEGACY_KEYS)) {
+    if (old in record && !(wire in record)) renamed[wire] = record[old]
+  }
+  return renamed
+}
+
 /**
  * Anything that is not a whole draft is dropped rather than repaired — a
  * half-shape from an older build would otherwise re-render as blank fields
  * beside full ones and read as lost work.
  */
 const isVisitNotes: Validator<VisitNotesDraft> = (raw) => {
-  const record = isRecord(raw)
-  if (!record) return null
+  const stored = isRecord(raw)
+  if (!stored) return null
+  const record = withWireKeys(stored)
 
   const text = (key: keyof VisitNotesDraft) =>
     typeof record[key] === 'string' ? (record[key] as string) : null
@@ -161,7 +184,8 @@ const isUnsentWork: Validator<UnsentWork> = (raw) => {
   const fields: [NoteField, Span][] = []
   for (const entry of record.fields) {
     if (!Array.isArray(entry) || entry.length !== 2) return null
-    const [field, span] = entry
+    const field = fieldName(entry[0])
+    const span = entry[1]
     if (!FIELD_ORDER.includes(field as NoteField)) return null
     const checked = isSpan(span)
     if (checked === null) return null
