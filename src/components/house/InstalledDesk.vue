@@ -123,7 +123,7 @@ defineEmits<{
 
         <InstalledDeskRoom
           v-for="room in rooms"
-          v-else"
+          v-else
           :key="room.id ?? 'whole-house'"
           :room="room"
           :show-removed="showRemoved"

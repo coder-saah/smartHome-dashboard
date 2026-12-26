@@ -119,7 +119,8 @@ async function focusNext(lineId: number) {
         @click="emit('update:view', 'all')"
       >
         <SText type="meta" color="fg-2">
-          {{ asQuotedCount }} lines fitted as quoted · show all
+          {{ asQuotedCount }} {{ asQuotedCount === 1 ? 'line' : 'lines' }} fitted as quoted ·
+          show all
         </SText>
       </button>
 
@@ -139,11 +140,14 @@ async function focusNext(lineId: number) {
   gap: 12px;
 }
 
+/* Wraps rather than squeezing: on a phone the actions drop under the title
+   instead of crushing "0 differ from the quote" into a one-word column. */
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
 }
 
 .toolbar-title {

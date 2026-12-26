@@ -91,12 +91,14 @@ const addLineStub = ref(false)
 
     <!-- C1 — laptop 1440. There is no phone layout in the handoff; below the
          degrade point the grid becomes one column in the order the open
-         decision names: header, money, lines, costs, complete. -->
+         decision names: header, money, lines, costs, complete. The `at-*`
+         classes carry that order; at the desk they do nothing. -->
     <div v-else class="body">
       <div class="col col--main">
-        <JobHeader :job="job" />
+        <JobHeader :job="job" class="at-header" />
 
         <JobTypeCard
+          class="at-type"
           :model-value="jobType"
           :consequence="consequence"
           :read-only="readOnly"
@@ -104,6 +106,7 @@ const addLineStub = ref(false)
         />
 
         <JobLinesPane
+          class="at-lines"
           :groups="groups"
           :view="view"
           :differing-count="differingCount"
@@ -116,7 +119,7 @@ const addLineStub = ref(false)
           @commit="commitFitted"
           @add-line="addLineStub = true"
         />
-        <SText v-if="addLineStub" type="hint">
+        <SText v-if="addLineStub" type="hint" class="at-lines">
           the line picker is A's item picker and is not drawn here yet
         </SText>
 
@@ -124,6 +127,7 @@ const addLineStub = ref(false)
              recorded wrong means cancelling and re-recording. -->
         <JobCompleteBar
           v-if="!readOnly"
+          class="at-complete"
           :device-count="deviceCount"
           :job-type="jobType"
           :busy="completing"
@@ -135,9 +139,10 @@ const addLineStub = ref(false)
       </div>
 
       <div class="col col--rail">
-        <JobProfitCard :money="job.money" />
+        <JobProfitCard :money="job.money" class="at-money" />
 
         <JobMoneyCard
+          class="at-money"
           :money="job.money"
           :payments="job.payments"
           :charged="chargedValue"
@@ -149,6 +154,7 @@ const addLineStub = ref(false)
         />
 
         <JobCostsCard
+          class="at-costs"
           :costs="job.costs"
           :actual-pesewas="job.money.miscActualPesewas"
           :estimate-pesewas="job.money.miscEstimatePesewas"
@@ -192,20 +198,49 @@ const addLineStub = ref(false)
 
 /*
  * No phone layout was drawn for this screen. Below the degrade point it becomes
- * one column in the order open decision 4 names — the money above the lines,
- * because on a phone he is checking a balance rather than correcting eleven
- * rows. The lines table keeps its columns and scrolls sideways rather than
- * reflowing into a layout nobody designed.
+ * one column in the order open decision 4 names — header, money, lines, costs,
+ * complete — the money above the lines, because on a phone he is checking a
+ * balance rather than correcting eleven rows. The two columns dissolve
+ * (`display: contents`) so their cards can interleave; moving the whole rail up
+ * put the costs above the job's own name. The job type rides with the header
+ * it describes, and the profit card with the money it explains. The lines
+ * table keeps its columns and scrolls sideways rather than reflowing into a
+ * layout nobody designed.
  */
 @media (max-width: 1100px) {
   .body {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: 24px;
     padding: 20px;
   }
 
-  .col--rail {
-    order: -1;
+  .col {
+    display: contents;
+  }
+
+  .at-header {
+    order: 1;
+  }
+
+  .at-type {
+    order: 2;
+  }
+
+  .at-money {
+    order: 3;
+  }
+
+  .at-lines {
+    order: 4;
+  }
+
+  .at-costs {
+    order: 5;
+  }
+
+  .at-complete {
+    order: 6;
   }
 }
 </style>

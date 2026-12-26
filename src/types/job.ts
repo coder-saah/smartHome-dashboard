@@ -30,20 +30,23 @@ export interface JobTypeChoice {
   consequence: (devices: number) => string
 }
 
+/** `this 1 device` / `these 3 devices` — the count moves as he corrects Fitted. */
+const theseDevices = (n: number) => (n === 1 ? 'this 1 device' : `these ${n} devices`)
+
 export const JOB_TYPES: readonly JobTypeChoice[] = [
   {
     value: 'install',
     name: 'Install',
     short: 'adds to her house',
     consequence: (n) =>
-      `Completing adds these ${n} devices to her house record, in the rooms shown. Use this for a first fit-out.`,
+      `Completing adds ${theseDevices(n)} to her house record, in the rooms shown. Use this for a first fit-out.`,
   },
   {
     value: 'upgrade',
     name: 'Upgrade',
     short: 'adds beside what’s there',
     consequence: (n) =>
-      `Completing adds these ${n} devices alongside what she already has. Nothing already on her record is touched.`,
+      `Completing adds ${theseDevices(n)} alongside what she already has. Nothing already on her record is touched.`,
   },
   {
     value: 'repair',
