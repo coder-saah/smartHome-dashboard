@@ -36,10 +36,30 @@ interface Draft {
 }
 
 /** The row he types the first cost into. It is there from the first render. */
-const blankCost = (): SharedCost => ({ id: 0, label: '', amount: '' })
+const blankCost = (id = 0): SharedCost => ({ id, label: '', amount: '' })
+
+/**
+ * The costs nearly every shipment runs up between the trader and the house.
+ * A new draft starts with each named but with no amount, so he fills in
+ * figures rather than names; one that does not apply is removed like any other
+ * cost. A name alone is not data — see `realCosts`.
+ */
+const DEFAULT_COST_LABELS = [
+  'Transfer charges to trader',
+  'Transportation to GBH',
+  'GBH Freight charges',
+  'Transfer charge for freight',
+  'Delivery to house cost',
+  'Transfer cost for delivery',
+] as const
+
+function defaultCosts(): SharedCost[] {
+  return DEFAULT_COST_LABELS.map((label, index) => ({ id: index + 1, label, amount: '' }))
+}
 
 /** A shipment he has just started: nothing is known, and it has no number. */
 function blankDraft(): Draft {
+  const costs = defaultCosts()
   return {
     meta: {
       id: null,
@@ -57,9 +77,9 @@ function blankDraft(): Draft {
       notes: '',
     },
     lines: [],
-    costs: [blankCost()],
+    costs: [...costs, blankCost(costs.length + 1)],
     nextLineId: 1,
-    nextCostId: 1,
+    nextCostId: costs.length + 2,
   }
 }
 
@@ -180,7 +200,12 @@ const rate = computed(() => {
 
 const productPesewas = computed(() => Math.round(invoiceSubtotal.value * rate.value))
 
-const realCosts = computed(() => costs.value.filter((cost) => !isBlankCost(cost)))
+/**
+ * Costs he has put a figure against — the only ones counted, totalled or sent.
+ * A name with no amount (a default he has not reached yet) is not data: it stays
+ * on screen to be filled in, and is not saved as a zero.
+ */
+const realCosts = computed(() => costs.value.filter((cost) => cost.amount.trim() !== ''))
 const costCount = computed(() => realCosts.value.length)
 const sharedPesewas = computed(() =>
   realCosts.value.reduce((total, cost) => total + toMinor(cost.amount), 0),

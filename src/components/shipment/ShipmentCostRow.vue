@@ -123,7 +123,9 @@ function onFocusOut(event: FocusEvent) {
         class="open num"
         :aria-label="`Edit amount of ${cost.label}`"
       >
-        <SText type="money">{{ formatMoney(toMinor(cost.amount)) }}</SText>
+        <!-- Named but not priced yet: the field's own placeholder, not a zero. -->
+        <SText v-if="cost.amount.trim() === ''" type="money" color="fg-3">0.00</SText>
+        <SText v-else type="money">{{ formatMoney(toMinor(cost.amount)) }}</SText>
       </button>
       <!-- Immediate, no confirm: it can be retyped in the blank row below. -->
       <button
