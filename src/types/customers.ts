@@ -18,8 +18,8 @@ export type CustomerFilterKey = (typeof CUSTOMER_FILTERS)[number]
 /** The four the phone draws, in its own order. */
 export const PHONE_FILTERS = ['everyone', 'enquiries', 'quoted', 'customers'] as const
 
-/** Both devices land on who to chase, longest silence first (CUS-06). */
-export const DEFAULT_FILTER: CustomerFilterKey = 'quoted'
+/** Both devices land on everyone, most recent contact first. */
+export const DEFAULT_FILTER: CustomerFilterKey = 'everyone'
 
 /** A filter with nobody in it, said rather than left blank. */
 export const emptyFilterCopy = (def: Pick<CustomerFilterDef, 'phoneLabel'> | null) =>

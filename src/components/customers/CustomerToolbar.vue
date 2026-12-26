@@ -43,7 +43,7 @@ const chipLabel = (filter: CustomerFilterDef) =>
       </SFilterChip>
     </div>
 
-    <SButton variant="chrome" size="toolbar" @click="$emit('reports')">Sources · internet</SButton>
+    <SButton variant="ghost" size="toolbar" @click="$emit('reports')">Sources · internet</SButton>
     <SButton variant="chrome" size="toolbar" @click="$emit('newEnquiry')">New enquiry</SButton>
   </div>
 </template>
