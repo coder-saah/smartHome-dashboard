@@ -70,10 +70,13 @@ function updateCost(next: SharedCost) {
 }
 
 /**
- * A shipment with no lines and no costs has nothing the preview could say, so
- * the preview is not offered until one of the two panes holds something.
+ * A shipment with no lines and no priced costs has nothing the preview could
+ * say, so the preview is not offered until one of the two panes holds a figure.
+ * The default costs are named but unpriced, so a fresh draft offers nothing.
  */
-const nothingToAllocate = computed(() => lines.value.length === 0 && costCount.value === 0)
+const nothingToAllocate = computed(
+  () => lines.value.length === 0 && costCount.value === 0,
+)
 
 const close = () => router.push({ name: 'shipments' })
 
